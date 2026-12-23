@@ -47,6 +47,14 @@ test('releases never run for pull requests and are gated on main and a protected
   expect(workflow.jobs.publish?.if).toContain("needs.meta.result == 'success'");
 });
 
+test('merging to main only publishes an EAS update', () => {
+  const triggers = (name: string) =>
+    Object.keys(z.object({ on: z.record(z.unknown()) }).parse(load(name)).on).sort();
+  expect(triggers('ci')).toEqual(['pull_request', 'workflow_dispatch']);
+  expect(triggers('mobile-internal-build')).toEqual(['workflow_dispatch']);
+  expect(triggers('eas-update')).toEqual(['push', 'workflow_dispatch']);
+});
+
 test('privileged release actions are immutable and checkouts do not persist credentials', () => {
   for (const workflow of [read('mobile-internal-build'), read('eas-update')]) {
     for (const job of Object.values(workflow.jobs))
