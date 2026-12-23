@@ -262,7 +262,6 @@ async fn filters(
     }
     let count = total(&snapshot, synced);
     let (hash, prices) = super::store::hashes(&state).await?;
-    let prices = prices.rsplit_once(':').map(|(hash, _)| hash).unwrap_or("");
     http::respond(
         "FiltersResponse",
         json!({"data":snapshot,"meta":{"cachedAt":latest.map(|row|row["at"].clone()).unwrap_or(json!(db::iso(time::OffsetDateTime::now_utc()))),"catalogHash":hash,"pricesCatalogHash":prices,"variantCount":count}}),

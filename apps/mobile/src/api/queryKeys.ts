@@ -23,6 +23,7 @@ export const cardQueryKeys = {
       dir,
       catalogFiltersQueryKey(filters),
     ] as const,
+  detailRoot: ['cards', 'detail'] as const,
   detail: (variantNumber: string) => ['cards', 'detail', variantNumber] as const,
   banDates: (variantKey: string) => ['cards', 'ban-dates', variantKey] as const,
 };

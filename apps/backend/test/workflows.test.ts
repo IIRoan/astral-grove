@@ -10,6 +10,7 @@ import {
   CollectionItemResponse,
   PaLogicalCard,
   CatalogIndexResponse,
+  FiltersResponse,
 } from '@riftbound/contracts';
 import { createHarness, json, runCommand, waitFor } from './support';
 const { startServer, stopServer, signup, sql } = createHarness();
@@ -173,6 +174,11 @@ test('price sync persists current and daily prices and skips unchanged exports',
   );
   expect(refreshed.meta.pricesCatalogHash).toStartWith(result.data.hash + ':');
   expect(refreshed.meta.pricesCatalogHash).not.toBe(cached.meta.pricesCatalogHash);
+  // Clients compare these two hashes to decide whether their saved index is current.
+  const filters = FiltersResponse.parse(
+    await (await app.fetch('/api/v1/filters')).json()
+  );
+  expect(filters.meta.pricesCatalogHash).toBe(refreshed.meta.pricesCatalogHash);
   expect(result.data.rowCount).toBeGreaterThan(1000);
   expect((await sql`SELECT count(*)::integer AS count FROM prices`)[0]!.count).toBe(
     result.data.rowCount
