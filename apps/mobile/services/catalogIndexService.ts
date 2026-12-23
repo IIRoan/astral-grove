@@ -133,48 +133,7 @@ export function getInMemoryCatalogIndex(): PersistedCatalogIndex | null {
   return memoryIndex;
 }
 
-function priceFingerprint(card: CardListItem): string {
-  const printings = card.printings ?? [];
-  const parts = [
-    String(card.cardmarketId ?? ''),
-    card.priceEur
-      ? `${String(card.priceEur.market)}:${String(card.priceEur.low)}:${String(card.priceEur.avg7d)}:${String(card.priceEur.isFoil)}`
-      : '',
-    ...printings.map(
-      (printing) =>
-        `${printing.variantNumber}:${
-          printing.priceEur
-            ? `${String(printing.priceEur.market)}:${String(printing.priceEur.low)}:${String(printing.priceEur.avg7d)}:${String(printing.priceEur.isFoil)}`
-            : ''
-        }`
-    ),
-  ];
-  return parts.join('|');
-}
-
-function maxMarketPrice(card: CardListItem): number {
-  let max = card.priceEur?.market ?? 0;
-  for (const printing of card.printings ?? []) {
-    const amount = printing.priceEur?.market;
-    if (amount != null && amount > max) max = amount;
-  }
-  return max;
-}
-
-/** True when incoming list data should replace the cached row's prices. */
-export function shouldReplaceCatalogPrices(
-  existing: CardListItem,
-  incoming: CardListItem
-): boolean {
-  if (priceFingerprint(existing) === priceFingerprint(incoming)) return false;
-  const existingMax = maxMarketPrice(existing);
-  const incomingMax = maxMarketPrice(incoming);
-  // Never clobber a priced row with an unpriced/zero snapshot from a partial list page.
-  if (existingMax > 0 && incomingMax <= 0) return false;
-  return true;
-}
-
-/** Merge newly discovered list items and refresh stale prices in the local index. */
+/** Add newly discovered cards; list pages can be older than the index, so its prices win. */
 export async function mergeCatalogIndexItems(items: CardListItem[]): Promise<number> {
   if (items.length === 0) return 0;
 
@@ -187,21 +146,8 @@ export async function mergeCatalogIndexItems(items: CardListItem[]): Promise<num
   let changed = 0;
   for (const item of normalizeCardListItems(items)) {
     const key = item.variantNumber.toLowerCase();
-    const existing = byVariant.get(key);
-    if (!existing) {
-      byVariant.set(key, item);
-      changed += 1;
-      continue;
-    }
-
-    if (!shouldReplaceCatalogPrices(existing, item)) continue;
-
-    byVariant.set(key, {
-      ...existing,
-      cardmarketId: item.cardmarketId,
-      priceEur: item.priceEur,
-      printings: item.printings,
-    });
+    if (byVariant.has(key)) continue;
+    byVariant.set(key, item);
     changed += 1;
   }
 
