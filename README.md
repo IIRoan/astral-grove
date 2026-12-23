@@ -95,11 +95,15 @@ fixtures. `DATABASE_URL` is never the fallback test target. No reset is needed.
 See [backend development](apps/backend/README.md). Production builds use
 `Dockerfile.backend`; the runtime image contains only the server binary.
 
-GitHub CI runs on pull requests and pushes to `main`, split across parallel jobs:
+GitHub CI runs on pull requests only, split across parallel jobs:
 lint/typecheck, Rust unit tests, shared and mobile unit tests, HTTP tests against
 the development binary, and a production image build whose release binary runs the
 HTTP, performance and browser UI suites plus a container smoke test for
 production-mode auth, SSE and shutdown. CI uses synthetic credentials and local service fixtures.
+
+Merging to `main` publishes an EAS Update when the mobile app, contracts or lockfile
+changed. Mobile internal build is started by hand; run it with the `preview` profile
+after a native change, because an update only reaches builds with the same native code.
 
 ## Internal mobile downloads
 

@@ -1,8 +1,6 @@
 name: Mobile internal build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       profile:
@@ -14,7 +12,7 @@ on:
         default: development
 
 concurrency:
-  group: mobile-internal-${{ github.ref }}-${{ github.event_name == 'push' && 'preview' || inputs.profile || 'development' }}
+  group: mobile-internal-${{ github.ref }}-${{ inputs.profile }}
   cancel-in-progress: true
 
 permissions:
@@ -41,8 +39,7 @@ jobs:
       - name: Resolve profile metadata
         id: meta
         env:
-          # Main pushes publish preview; manual builds select development or preview.
-          PROFILE: ${{ github.event_name == 'push' && 'preview' || inputs.profile || 'development' }}
+          PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
           echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
@@ -109,13 +106,11 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # Preview JS ships via EAS Update, so main pushes only rebuild when the native fingerprint moves.
-      # Manual development builds always embed the selected main revision.
+      # Builds are started by hand, so always build even when the native fingerprint is unchanged.
       - name: Compare native fingerprints with the last build
         id: plan
         env:
           PROFILE: ${{ needs.meta.outputs.profile }}
-          FORCE: ${{ github.event_name != 'push' && '--force' || '' }}
           IOS_FINGERPRINT: ${{ needs.meta.outputs.ios_fingerprint }}
           ANDROID_FINGERPRINT: ${{ needs.meta.outputs.android_fingerprint }}
           S3_ACCESS_KEY_ID: ${{ secrets.RELEASE_S3_ACCESS_KEY_ID }}
@@ -124,11 +119,9 @@ jobs:
           S3_ENDPOINT: ${{ secrets.RELEASE_S3_ENDPOINT }}
           S3_REGION: ${{ secrets.RELEASE_S3_REGION }}
         run: |
-          args=()
-          if [ -n "$FORCE" ]; then args+=("$FORCE"); fi
           bun scripts/internal-build-fingerprint.ts check --profile "$PROFILE" \
             --ios-fingerprint "$IOS_FINGERPRINT" \
-            --android-fingerprint "$ANDROID_FINGERPRINT" "${args[@]}"
+            --android-fingerprint "$ANDROID_FINGERPRINT" --force
 
   # Build jobs run the app toolchain with only EXPO_TOKEN; publish holds the storage credentials.
   ios:
@@ -418,17 +411,12 @@ jobs:
 
           PAGE_URL=$(jq -r '.pageUrl // empty' "$RUNNER_TEMP/r2-publish/publish-page.json")
 
-          REF_LINE="$GITHUB_SHA"
-          if [ "${{ github.event_name }}" = "push" ]; then
-            REF_LINE="main · $GITHUB_SHA"
-          fi
-
           bun scripts/notify-install-discord.ts \
             --qr "$QR_PATH" \
             --profile "$PROFILE" \
             --title "$TITLE" \
             --url "$PAGE_URL" \
-            --ref "$REF_LINE"
+            --ref "main · $GITHUB_SHA"
 
       # Recorded last so a failed publish leaves the old fingerprint and the next run rebuilds and republishes.
       - name: Record published native fingerprints
