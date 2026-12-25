@@ -171,7 +171,8 @@ export function scheduleRemoteDeckSave(
 
   const timer = setTimeout(() => {
     remoteSaveTimers.delete(key);
-    void flushSaveKey(key);
+    // A failure is already logged, shown in the save status and queued again.
+    void flushSaveKey(key).catch(() => undefined);
   }, debounceMs);
 
   remoteSaveTimers.set(key, timer);
@@ -184,10 +185,9 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
 
   const existing = inFlightSaves.get(key);
   if (existing) {
-    return existing.then(async (saved) => {
-      if (!pendingRemoteDecks.has(key)) return saved;
-      return flushSaveKey(key);
-    });
+    // Edits made during a save still need sending, even when that save fails.
+    const saved = await existing.catch(() => null);
+    return pendingRemoteDecks.has(key) ? flushSaveKey(key) : saved;
   }
 
   const pending = pendingRemoteDecks.get(key);
@@ -200,12 +200,13 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
   pendingRemoteDecks.delete(key);
   setSaveStatus(key, { state: 'saving', updatedAt: Date.now() });
 
+  let current = pending;
   const savePromise = (async (): Promise<DeckState | null> => {
-    let current = pending;
     for (;;) {
       const saved = await saveDeckToAccount(current);
+      // Anything queued meanwhile is newer; comparing timestamps would mix the phone and server clocks.
       const newer = pendingRemoteDecks.get(key);
-      if (!newer || newer.updatedAt <= saved.updatedAt) {
+      if (!newer) {
         setSaveStatus(key, { state: 'saved', updatedAt: Date.now() });
         return saved;
       }
@@ -220,7 +221,7 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
         return null;
       }
       logActionFailure('decks.save', error, { deckId: pending.id, key });
-      queueRemoteDeckSave(pending);
+      if (!pendingRemoteDecks.has(key)) queueRemoteDeckSave(current);
       setSaveStatus(key, { state: 'error', updatedAt: Date.now() });
       throw error;
     })

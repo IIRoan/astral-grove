@@ -18,8 +18,8 @@ import { TextareaInput } from '@/components/ui/textarea-input';
 import { Text } from '@/components/ui/text';
 import type { DeckFormat } from '@riftbound/contracts';
 import { DeckFormatSegmentedControl } from '@/components/deck/DeckFormatSegmentedControl';
-import { importDeckText } from '@/lib/deck-io';
-import { createDeckId } from '@/lib/deck-card';
+import { importDeckText, replaceDeckCards } from '@/lib/deck-io';
+import { createDeckId, getDeckVariantNumbers } from '@/lib/deck-card';
 import type { DeckState } from '@/lib/deck-types';
 import {
   resolveDeckCardByName,
@@ -54,14 +54,15 @@ export function DeckImportExportSheet({
   asNewDeck = false,
 }: DeckImportExportSheetProps) {
   const [text, setText] = useState('');
-  const [format, setFormat] = useState<DeckFormat>('constructed');
+  const initialFormat = asNewDeck ? 'constructed' : deck.format;
+  const [format, setFormat] = useState<DeckFormat>(initialFormat);
   const [busy, setBusy] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setText('');
-      setFormat('constructed');
+      setFormat(initialFormat);
     }
   }
 
@@ -81,6 +82,15 @@ export function DeckImportExportSheet({
         resolveDeckCardByName,
         resolveDeckCardByVariant
       );
+      if (getDeckVariantNumbers(imported).length === 0) {
+        toast.error(
+          asNewDeck
+            ? 'No cards found in that text.'
+            : `No cards found in that text. “${deck.name}” was not changed.`
+        );
+        return;
+      }
+
       const now = Date.now();
       const payload: DeckState = asNewDeck
         ? {
@@ -94,18 +104,14 @@ export function DeckImportExportSheet({
             createdAt: now,
             updatedAt: now,
           }
-        : {
-            ...imported,
-            id: deck.id,
-            name: deck.name,
-            createdAt: deck.createdAt,
-            format,
-          };
+        : { ...replaceDeckCards(deck, imported), format };
 
       await Promise.resolve(onImport(payload));
 
       if (unresolved.length > 0) {
-        toast.warning(`Imported with ${unresolved.length} unresolved card(s).`);
+        const shown = unresolved.slice(0, 3).join(', ');
+        const more = unresolved.length > 3 ? ` and ${unresolved.length - 3} more` : '';
+        toast.warning(`Imported without lines we couldn’t match: ${shown}${more}.`);
       } else {
         toast.success('Deck imported.');
       }
@@ -206,7 +212,7 @@ export function DeckImportExportSheet({
                 Supports Piltover Archive deck codes, section headers, or flat lines
                 like{' '}
                 <Text className="font-mono text-[11px] text-foreground">
-                  3 Card Name (SET-123)
+                  3 Card Name
                 </Text>
                 .
               </Text>

@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import type { DeckState } from '@/lib/deck-types';
 import { deckQueryKeys } from '@/src/api/queryKeys';
 import { useDeckLiveLegality } from '@/hooks/useBanDatesByVariant';
-import { applyDeckStateIfNewerToCache, setDeckDetailCache } from '@/lib/deck-state';
+import { setDeckDetailCache } from '@/lib/deck-state';
 import {
   flushRemoteDeckSave,
   getDeck,
@@ -12,6 +12,7 @@ import {
   queueRemoteDeckSave,
   scheduleRemoteDeckSave,
 } from '@/services/deckService';
+import { applySavedDeck, fetchDeckDetail } from '@/services/ownedDecksCache';
 
 type PersistInput = DeckState | ((previous: DeckState) => DeckState);
 
@@ -26,7 +27,8 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
 
   const query = useQuery({
     queryKey: shared ? ['shared-deck', deckId] : deckQueryKeys.detail(deckId ?? ''),
-    queryFn: () => getDeck(deckId!, shared),
+    queryFn: () =>
+      shared ? getDeck(deckId!, true) : fetchDeckDetail(queryClient, deckId!),
     enabled: Boolean(deckId),
     staleTime: shared ? 0 : 5_000,
     ...(shared ? { gcTime: 0 } : {}),
@@ -46,16 +48,9 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
 
   useFocusEffect(
     useCallback(() => {
-      if (shared) {
-        void query.refetch();
-        return;
-      }
-      if (!deckId || hasPendingDeckSave(deckId)) return;
-      void getDeck(deckId).then((loaded) => {
-        if (hasPendingDeckSave(deckId)) return;
-        applyDeckStateIfNewerToCache(queryClient, deckId, loaded);
-      });
-    }, [deckId, queryClient, shared, query.refetch])
+      if (!shared && (!deckId || hasPendingDeckSave(deckId))) return;
+      void query.refetch({ cancelRefetch: false });
+    }, [deckId, shared, query.refetch])
   );
 
   const persist = useCallback(
@@ -65,56 +60,40 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
         queryClient.getQueryData<DeckState | null>(deckQueryKeys.detail(deckId)) ??
         null;
       if (!previous || previous.readOnly) return;
-      const next = typeof input === 'function' ? input(previous) : input;
+      const edited = typeof input === 'function' ? input(previous) : input;
+      // Always later than its base, so a phone clock running behind cannot make an edit look old.
+      const next = {
+        ...edited,
+        updatedAt: Math.max(edited.updatedAt, previous.updatedAt + 1),
+      };
       setDeckDetailCache(queryClient, next);
-      queueRemoteDeckSave(next);
-      if (options?.immediate) {
-        void flushRemoteDeckSave(next.id, next.versionId).then((saved) => {
-          if (!saved) return;
-          const current = queryClient.getQueryData<DeckState | null>(
-            deckQueryKeys.detail(deckId)
-          );
-          if (
-            current?.versionId &&
-            saved.versionId &&
-            current.versionId !== saved.versionId
-          ) {
-            return;
-          }
-          setDeckDetailCache(queryClient, saved);
-        });
+      if (!options?.immediate) {
+        scheduleRemoteDeckSave(next);
         return;
       }
-      scheduleRemoteDeckSave(next);
+      queueRemoteDeckSave(next);
+      void flushRemoteDeckSave(next.id, next.versionId)
+        .then((saved) => {
+          if (saved) applySavedDeck(queryClient, saved);
+        })
+        .catch(() => undefined);
     },
     [deckId, queryClient, shared]
   );
 
+  /** Send unsaved edits now; a deck nobody edited is never written back. */
   const flushSave = useCallback(async () => {
-    if (shared || !deckId) return null;
-    const latest =
-      queryClient.getQueryData<DeckState | null>(deckQueryKeys.detail(deckId)) ?? null;
-    if (!latest || latest.readOnly) return null;
-    queueRemoteDeckSave(latest);
-    const saved = await flushRemoteDeckSave(deckId, latest.versionId);
-    if (!saved) return null;
-    const current =
-      queryClient.getQueryData<DeckState | null>(deckQueryKeys.detail(deckId)) ?? null;
-    if (
-      current?.versionId &&
-      saved.versionId &&
-      current.versionId !== saved.versionId
-    ) {
-      return saved;
-    }
-    setDeckDetailCache(queryClient, saved);
-    return saved;
+    if (shared || !deckId) return;
+    const saved = await flushRemoteDeckSave(deckId).catch(() => null);
+    if (saved) applySavedDeck(queryClient, saved);
   }, [deckId, queryClient, shared]);
 
   return {
     deck: deckWithLegality ?? query.data ?? null,
     error: query.error,
     isLoading: query.isLoading,
+    /** False while showing a saved copy that the server has not confirmed yet. */
+    isConfirmed: query.isFetchedAfterMount && !query.isError,
     isRefreshingLegality,
     persist,
     flushSave,

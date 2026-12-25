@@ -36,10 +36,8 @@ export default function DeckEditorScreen() {
   const router = useRouter();
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: string }>();
   const shared = usePathname().startsWith('/shared/decks/');
-  const { deck, error, isLoading, persist, flushSave, refetch } = useDeckDetail(
-    id,
-    shared
-  );
+  const { deck, error, isLoading, isConfirmed, persist, flushSave, refetch } =
+    useDeckDetail(id, shared);
   const { importDeck, duplicateOwnedDeck, removeDeck } = useDeckMutations();
   const permanentReadOnly = shared || deck?.readOnly === true;
   const editing = !permanentReadOnly && isDeckEditMode(mode);
@@ -236,6 +234,7 @@ export default function DeckEditorScreen() {
           ) : null}
           <DeckBuilderCanvas
             deck={deck}
+            deckConfirmed={isConfirmed}
             permanentReadOnly={permanentReadOnly}
             editing={editing}
             ioMode={ioMode}

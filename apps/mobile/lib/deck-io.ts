@@ -65,167 +65,120 @@ export function exportPiltoverArchive(deck: DeckState): string {
   return sections.join('\n\n');
 }
 
-export async function importPiltoverArchive(
-  text: string,
-  resolveCard: CardResolver
-): Promise<{ deck: DeckState; unresolved: string[] }> {
-  let deck = createEmptyDeck();
-  const unresolved: string[] = [];
+const SECTION_BY_HEADER: Record<string, DeckSectionKey> = {
+  legend: 'legend',
+  champion: 'champion',
+  maindeck: 'mainDeck',
+  battlefield: 'battlefields',
+  battlefields: 'battlefields',
+  rune: 'runes',
+  runes: 'runes',
+  sideboard: 'sideboard',
+};
 
-  const sectionMap: Record<string, DeckSectionKey> = {
-    legend: 'legend',
-    champion: 'champion',
-    maindeck: 'mainDeck',
-    battlefields: 'battlefields',
-    runes: 'runes',
-    sideboard: 'sideboard',
-  };
+type ParsedLine = {
+  text: string;
+  count: number;
+  name: string;
+  /** Null places the card by its type; 'unknown' is a section the deck does not have. */
+  section: DeckSectionKey | 'unknown' | null;
+};
 
-  type ParsedLine = { count: number; rawName: string; section: DeckSectionKey };
-  const parsedLines: ParsedLine[] = [];
-  let currentSection: DeckSectionKey | null = null;
+function parseDeckList(text: string): ParsedLine[] {
+  const parsed: ParsedLine[] = [];
+  let section: ParsedLine['section'] = null;
 
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
-    if (!line) continue;
-
-    const headerMatch = line.match(/^([A-Za-z]+):$/);
-    if (headerMatch) {
-      currentSection = sectionMap[headerMatch[1].toLowerCase()] ?? null;
+    const label = line.replace(/^\/\/\s*/, '');
+    const known =
+      SECTION_BY_HEADER[label.replace(/:$/, '').replace(/\s+/g, '').toLowerCase()];
+    if (known) {
+      section = known;
+      continue;
+    }
+    if (!line || line.startsWith('//')) continue;
+    if (/^[A-Za-z ]+:$/.test(line)) {
+      section = 'unknown';
       continue;
     }
 
-    if (!currentSection) continue;
-
-    const match = line.match(/^(\d+)\s+(.+)$/);
-    if (!match) continue;
-
-    parsedLines.push({
-      count: Number.parseInt(match[1], 10),
-      rawName: match[2].trim(),
-      section: currentSection,
+    // "3 Name", "3x Name", "Name", each with an optional "(SET-123)".
+    const match = line.match(/^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\([A-Za-z0-9*-]+\))?$/i);
+    if (!match?.[2]) continue;
+    parsed.push({
+      text: line,
+      count: match[1] ? Number.parseInt(match[1], 10) : 1,
+      name: match[2],
+      section,
     });
   }
-
-  const uniqueNames = [...new Set(parsedLines.map((entry) => entry.rawName))];
-  const resolvedCards = await mapPool(uniqueNames, 6, (rawName) =>
-    resolveCardByNames(resolveCard, [parsePAName(rawName), rawName])
-  );
-  const cardByName = new Map(
-    uniqueNames.map((rawName, index) => [rawName, resolvedCards[index] ?? null])
-  );
-
-  for (const { count, rawName, section } of parsedLines) {
-    const card = cardByName.get(rawName) ?? null;
-
-    if (!card) {
-      unresolved.push(rawName);
-      continue;
-    }
-
-    if (section === 'legend') {
-      deck = { ...deck, legend: card };
-    } else if (section === 'champion') {
-      deck = { ...deck, champion: card };
-    } else {
-      deck = addCardToDeck(deck, card, { section, count });
-    }
-  }
-
-  return { deck, unresolved };
+  return parsed;
 }
 
-export async function importFlatDeckList(
+/** Import a card list, with or without section headers. Lines that match no card come back as `unresolved`. */
+export async function importDeckList(
   text: string,
   resolveCard: CardResolver
 ): Promise<{ deck: DeckState; unresolved: string[] }> {
   let deck = createEmptyDeck();
   const unresolved: string[] = [];
+  const lines = parseDeckList(text);
 
-  type ParsedLine = { count: number; name: string; inSideboard: boolean };
-  const parsedLines: ParsedLine[] = [];
-  let inSideboard = false;
-
-  for (const rawLine of text.split('\n')) {
-    const line = rawLine.trim();
-    if (!line) continue;
-
-    if (/^\/\/\s*sideboard/i.test(line)) {
-      inSideboard = true;
-      continue;
-    }
-
-    const match = line.match(/^(\d+)\s+(.+?)\s+\(([A-Za-z0-9-]+)\)$/i);
-    if (!match) continue;
-
-    parsedLines.push({
-      count: Number.parseInt(match[1], 10),
-      name: match[2].trim(),
-      inSideboard,
-    });
-  }
-
-  const uniqueNames = [...new Set(parsedLines.map((entry) => entry.name))];
+  const uniqueNames = [
+    ...new Set(
+      lines.filter((line) => line.section !== 'unknown').map((line) => line.name)
+    ),
+  ];
   const resolvedCards = await mapPool(uniqueNames, 6, (name) =>
-    resolveCardByNames(resolveCard, [name, parsePAName(name)])
+    resolveCardByNames(resolveCard, [parsePAName(name), name])
   );
   const cardByName = new Map(
     uniqueNames.map((name, index) => [name, resolvedCards[index] ?? null])
   );
 
-  for (const { count, name, inSideboard: sideboardLine } of parsedLines) {
-    const card = cardByName.get(name) ?? null;
-
-    if (!card) {
-      unresolved.push(name);
+  for (const line of lines) {
+    const card = cardByName.get(line.name) ?? null;
+    if (!card || line.section === 'unknown' || line.count < 1) {
+      unresolved.push(line.text);
       continue;
     }
 
-    if (sideboardLine) {
-      deck = addCardToDeck(deck, card, { section: 'sideboard', count });
+    const section = line.section ?? sectionForCardType(card);
+    if (section === 'champion' && line.section === null) {
+      // First copy fills the champion slot; extra copies live in the main deck (as deck codes do).
+      const extra = deck.champion ? line.count : line.count - 1;
+      if (!deck.champion) deck = { ...deck, champion: card };
+      if (extra > 0)
+        deck = addCardToDeck(deck, card, { section: 'mainDeck', count: extra });
     } else {
-      const section = sectionForCardType(card);
-      if (section === 'legend') {
-        deck = { ...deck, legend: card };
-      } else if (section === 'champion') {
-        // First copy fills the champion slot; extra copies live in the main deck (as deck codes do).
-        const extra = deck.champion ? count : count - 1;
-        if (!deck.champion) deck = { ...deck, champion: card };
-        if (extra > 0)
-          deck = addCardToDeck(deck, card, { section: 'mainDeck', count: extra });
-      } else {
-        deck = addCardToDeck(deck, card, { section, count });
-      }
+      deck = addCardToDeck(deck, card, { section, count: line.count });
     }
   }
 
   return { deck, unresolved };
 }
 
-export type DeckImportFormat = 'deckcode' | 'piltoverarchive' | 'flat';
-
-export function detectDeckImportFormat(text: string): DeckImportFormat {
-  if (looksLikeDeckCode(text)) return 'deckcode';
-  if (/^(Legend|Champion|MainDeck|Battlefields|Runes|Sideboard):/im.test(text)) {
-    return 'piltoverarchive';
-  }
-  return 'flat';
-}
-
 export async function importDeckText(
   text: string,
   resolveCard: CardResolver,
-  resolveVariant?: VariantResolver
+  resolveVariant: VariantResolver
 ): Promise<{ deck: DeckState; unresolved: string[] }> {
-  const format = detectDeckImportFormat(text);
-  if (format === 'deckcode') {
-    if (!resolveVariant) {
-      throw new Error('Deck code import requires a variant resolver.');
-    }
-    return importDeckCode(text, resolveVariant);
-  }
-  if (format === 'piltoverarchive') {
-    return importPiltoverArchive(text, resolveCard);
-  }
-  return importFlatDeckList(text, resolveCard);
+  return looksLikeDeckCode(text)
+    ? importDeckCode(text, resolveVariant)
+    : importDeckList(text, resolveCard);
+}
+
+/** Put imported cards into an existing deck, keeping its name, notes, versions and sharing. */
+export function replaceDeckCards(deck: DeckState, imported: DeckState): DeckState {
+  return {
+    ...deck,
+    legend: imported.legend,
+    champion: imported.champion,
+    mainDeck: imported.mainDeck,
+    runes: imported.runes,
+    battlefields: imported.battlefields,
+    sideboard: imported.sideboard,
+    updatedAt: Date.now(),
+  };
 }

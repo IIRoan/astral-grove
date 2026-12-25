@@ -9,7 +9,7 @@ export function useDeckAutoSave(deck: DeckState | null) {
   useEffect(() => {
     if (!deckId) return;
     return () => {
-      void flushRemoteDeckSave(deckId);
+      void flushRemoteDeckSave(deckId).catch(() => undefined);
     };
   }, [deckId]);
 }

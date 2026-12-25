@@ -219,7 +219,7 @@ function DeckAddScreenBody({
     deck: DeckState | ((previous: DeckState) => DeckState),
     options?: { immediate?: boolean }
   ) => void;
-  onFlushSave: () => Promise<DeckState | null>;
+  onFlushSave: () => Promise<void>;
 }) {
   const router = useRouter();
   const section = normalizeSectionParam(sectionParam);
@@ -230,11 +230,8 @@ function DeckAddScreenBody({
   useDeckAutoSave(deck);
 
   const handleBack = useCallback(async () => {
-    try {
-      await onFlushSave();
-    } finally {
-      leaveDeckAddScreen(router, deckId);
-    }
+    await onFlushSave();
+    leaveDeckAddScreen(router, deckId);
   }, [deckId, onFlushSave, router]);
 
   return (

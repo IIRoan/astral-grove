@@ -6,10 +6,16 @@ const getCard = mock(async (variantNumber: string) => {
   if (variantNumber === 'OGN-305') {
     return { data: legendDetail };
   }
-  throw new Error(`Piltover Archive API 404: /v1/cards/${variantNumber}`);
+  throw new ApiError(variantNumber === 'OGN-503' ? 503 : 404);
 });
 
-mock.module('@/src/api/client', () => ({ api: { getCard } }));
+class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed (${String(status)})`);
+  }
+}
+
+mock.module('@/src/api/client', () => ({ api: { getCard }, ApiError }));
 
 const { resolveDeckCardByVariant } = await import('@/hooks/useDeckCardResolver');
 
@@ -49,6 +55,10 @@ describe('resolveDeckCardByVariant', () => {
     expect(card?.variantNumber).toBe('OGN-305');
     expect(getCard).toHaveBeenCalledWith('OGN-305s');
     expect(getCard).toHaveBeenCalledWith('OGN-305');
+  });
+
+  test('a failed lookup rejects instead of looking like an unknown card', async () => {
+    await expect(resolveDeckCardByVariant('OGN-503')).rejects.toThrow('503');
   });
 
   test('returns null when neither the variant nor the base resolve', async () => {

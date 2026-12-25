@@ -1,15 +1,43 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { DeckState } from '@/lib/deck-types';
-import { applyDeckStateIfNewerToCache } from '@/lib/deck-state';
+import { applyDeckStateIfNewerToCache, setDeckDetailCache } from '@/lib/deck-state';
 import {
   persistOwnedDecks,
   readPersistedOwnedDecks,
 } from '@/services/deckCacheService';
-import { listDecks } from '@/services/deckService';
+import { getDeck, hasPendingDeckSave, listDecks } from '@/services/deckService';
 import { deckQueryKeys } from '@/src/api/queryKeys';
+
+/** Load a deck without replacing edits made while the request was running. */
+export async function fetchDeckDetail(
+  queryClient: QueryClient,
+  deckId: string
+): Promise<DeckState | null> {
+  const cached = () =>
+    queryClient.getQueryData<DeckState | null>(deckQueryKeys.detail(deckId));
+  const before = cached();
+  const loaded = await getDeck(deckId);
+  const current = cached();
+  return current && (current !== before || hasPendingDeckSave(deckId))
+    ? current
+    : loaded;
+}
+
+/** Take over the server's copy after a save, unless a newer edit is still on its way. */
+export function applySavedDeck(queryClient: QueryClient, saved: DeckState): void {
+  if (hasPendingDeckSave(saved.id)) return;
+  const current = queryClient.getQueryData<DeckState | null>(
+    deckQueryKeys.detail(saved.id)
+  );
+  if (current?.versionId && saved.versionId && current.versionId !== saved.versionId) {
+    return;
+  }
+  setDeckDetailCache(queryClient, saved);
+}
 
 function seedDeckDetailCaches(queryClient: QueryClient, decks: DeckState[]): void {
   for (const deck of decks) {
+    if (hasPendingDeckSave(deck.id)) continue;
     const current = queryClient.getQueryData<DeckState | null>(
       deckQueryKeys.detail(deck.id)
     );

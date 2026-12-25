@@ -357,7 +357,12 @@ export function deserializeDeck(data: SerializedDeck): DeckState {
       const key = isUnresolvedDeckVariant(entry.card.variantNumber)
         ? entry.card.variantNumber
         : entry.card.name;
-      map.set(key, entry);
+      // Sections hold one printing per card, so copies listed under another printing are added to it.
+      const existing = map.get(key);
+      map.set(
+        key,
+        existing ? { ...existing, count: existing.count + entry.count } : entry
+      );
     }
     return map;
   };

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { CardDetail } from '@riftbound/contracts';
-import { api } from '@/src/api/client';
+import { api, ApiError } from '@/src/api/client';
 import {
   EMPTY_COLLECTION_BY_NAME,
   reuseCollectionByCardName,
@@ -16,8 +16,10 @@ async function fetchCardDetail(variantNumber: string): Promise<CardDetail | null
   try {
     const detail = await api.getCard(variantNumber);
     return detail.data;
-  } catch {
-    return null;
+  } catch (error) {
+    // Only a missing card is unresolved; a failed lookup must stop the import instead of dropping cards.
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
   }
 }
 

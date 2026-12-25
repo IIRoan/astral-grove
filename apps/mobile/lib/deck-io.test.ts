@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { addCardToDeck, createEmptyDeck } from '@/lib/deck-card';
 import {
-  detectDeckImportFormat,
   exportPiltoverArchive,
-  importFlatDeckList,
-  importPiltoverArchive,
+  importDeckList,
+  importDeckText,
+  replaceDeckCards,
 } from '@/lib/deck-io';
 import type { DeckCard } from '@/lib/deck-types';
 
@@ -28,19 +28,6 @@ function mockResolver(cards: Record<string, DeckCard>) {
 }
 
 describe('deck-io', () => {
-  test('detects PiltoverArchive format', () => {
-    expect(detectDeckImportFormat(SAMPLE)).toBe('piltoverarchive');
-    expect(detectDeckImportFormat('3 Flame Chompers (OGN-006)')).toBe('flat');
-  });
-
-  test('detects Piltover Archive deck codes', () => {
-    expect(
-      detectDeckImportFormat(
-        'CMAAAAAAAAAQCAAAA4AACAIAABMQAAILAAAAICIMDMOVOX3AM5UHIAIDAAACO6XYAEAQKAAABX3QDGACUABKIAQAAEBQAAAWDBOQCAQAABMHEAIAABTQ'
-      )
-    ).toBe('deckcode');
-  });
-
   test('exports PiltoverArchive sections', () => {
     let deck = createEmptyDeck('Budget Jinx');
     deck = addCardToDeck(
@@ -140,10 +127,7 @@ describe('deck-io', () => {
       },
     };
 
-    const { deck, unresolved } = await importPiltoverArchive(
-      SAMPLE,
-      mockResolver(cards)
-    );
+    const { deck, unresolved } = await importDeckList(SAMPLE, mockResolver(cards));
     expect(unresolved).toEqual([]);
     expect(deck.legend?.name).toBe('Jinx - Loose Cannon');
     expect(deck.champion?.name).toBe('Jinx - Demolitionist');
@@ -167,11 +151,92 @@ describe('deck-io', () => {
       variantType: 'Standard',
       isSignature: false,
     };
-    const { deck } = await importFlatDeckList(
+    const { deck } = await importDeckList(
       '3 Jinx, Demolitionist (OGN-077)',
       mockResolver({ [champion.name]: champion })
     );
     expect(deck.champion?.name).toBe('Jinx - Demolitionist');
     expect(deck.mainDeck.get('Jinx - Demolitionist')?.count).toBe(2);
+  });
+
+  const unit = (name: string): DeckCard => ({
+    cardId: name,
+    variantNumber: `OGN-${name}`,
+    name,
+    type: 'Unit',
+    super: null,
+    tags: [],
+    colors: [],
+    energy: 1,
+    setCode: 'OGN',
+    rarity: 'Common',
+    variantType: 'Standard',
+    isSignature: false,
+  });
+  const irelia: DeckCard = { ...unit('Irelia - Blade Dancer'), type: 'Legend' };
+  const resolve = mockResolver({
+    [irelia.name]: irelia,
+    'En Garde': unit('En Garde'),
+    Defy: unit('Defy'),
+  });
+
+  test.each([
+    'MainDeck:\n3 En Garde',
+    'Main Deck:\n3 En Garde',
+    'Main Deck\n3 En Garde (SFD-001)',
+    '3 En Garde',
+    '3x En Garde (SFD-001)',
+    '3 x En Garde',
+    '3 En Garde (SFD-001)',
+  ])('reads every common way to write a line: %j', async (text) => {
+    const { deck, unresolved } = await importDeckList(text, resolve);
+    expect([...deck.mainDeck.values()].map((entry) => entry.count)).toEqual([3]);
+    expect(unresolved).toEqual([]);
+  });
+
+  test('reads the example shown in the import sheet', async () => {
+    const { deck, unresolved } = await importDeckList(
+      'Legend:\nIrelia, Blade Dancer\n\nMain Deck:\n3 En Garde (SFD-001)',
+      resolve
+    );
+    expect(deck.legend?.name).toBe('Irelia - Blade Dancer');
+    expect(deck.mainDeck.get('En Garde')?.count).toBe(3);
+    expect(unresolved).toEqual([]);
+  });
+
+  test('reports every line it could not use', async () => {
+    const { deck, unresolved } = await importDeckList(
+      '2 Defy\nhttps://piltoverarchive.com/decks/abc\n// a comment\nMaybeboard:\n1 En Garde\n// Sideboard\n1 Defy',
+      resolve
+    );
+    expect(deck.mainDeck.get('Defy')?.count).toBe(2);
+    expect(deck.sideboard.get('Defy')?.count).toBe(1);
+    expect(unresolved).toEqual(['https://piltoverarchive.com/decks/abc', '1 En Garde']);
+  });
+
+  test('a failed card lookup rejects instead of returning a deck with cards missing', async () => {
+    const failing = () => Promise.reject(new Error('offline'));
+    await expect(importDeckText('3 En Garde', failing, failing)).rejects.toThrow(
+      'offline'
+    );
+  });
+
+  test('replacing cards keeps everything else about the deck', () => {
+    const deck = {
+      ...addCardToDeck(createEmptyDeck('Mine', 'My notes', 'pre-rift'), unit('Defy')),
+      versionId: 'dver_a',
+      shareToken: 'token',
+    };
+    const imported = addCardToDeck(createEmptyDeck('Other'), unit('En Garde'));
+    const next = replaceDeckCards(deck, imported);
+    expect(next).toMatchObject({
+      id: deck.id,
+      name: 'Mine',
+      description: 'My notes',
+      format: 'pre-rift',
+      versionId: 'dver_a',
+      shareToken: 'token',
+    });
+    expect([...next.mainDeck.keys()]).toEqual(['En Garde']);
   });
 });

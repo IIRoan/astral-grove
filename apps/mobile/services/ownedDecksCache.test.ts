@@ -9,13 +9,20 @@ memoryStorage.install();
 
 const listDecks = mock(async (): Promise<ReturnType<typeof createEmptyDeck>[]> => []);
 
+const getDeck = mock(
+  async (): Promise<ReturnType<typeof createEmptyDeck> | null> => null
+);
+let pendingSave = false;
+
 mock.module('@/services/deckService', () => ({
+  getDeck,
+  hasPendingDeckSave: () => pendingSave,
   listDecks,
 }));
 
 const { clearPersistedOwnedDecks, persistOwnedDecks } =
   await import('./deckCacheService');
-const { hydrateOwnedDecksCache, prefetchOwnedDecks } =
+const { applySavedDeck, fetchDeckDetail, hydrateOwnedDecksCache, prefetchOwnedDecks } =
   await import('./ownedDecksCache');
 
 beforeEach(async () => {
@@ -23,6 +30,7 @@ beforeEach(async () => {
   await clearPersistedOwnedDecks();
   listDecks.mockClear();
   listDecks.mockImplementation(async () => []);
+  pendingSave = false;
 });
 
 describe('ownedDecksCache', () => {
@@ -110,5 +118,59 @@ describe('ownedDecksCache', () => {
     expect(
       client.getQueryData(deckQueryKeys.detail(detailed.id))?.versions
     ).toHaveLength(2);
+  });
+});
+
+describe('unsaved deck edits', () => {
+  function setup() {
+    const client = new QueryClient();
+    const server = { ...createEmptyDeck('Server'), versionId: 'dver_a' };
+    const key = deckQueryKeys.detail(server.id);
+    client.setQueryData(key, server);
+    const edited = { ...server, name: 'Edited' };
+    const cachedName = () => client.getQueryData<typeof server>(key)?.name;
+    return { client, server, key, edited, cachedName };
+  }
+
+  test('a refetch returns the server deck when nothing was edited', async () => {
+    const { client, server } = setup();
+    getDeck.mockImplementation(async () => ({ ...server, name: 'Newer' }));
+    expect((await fetchDeckDetail(client, server.id))?.name).toBe('Newer');
+  });
+
+  test('an edit made during a refetch survives, even once it is saved', async () => {
+    const { client, server, key, edited } = setup();
+    getDeck.mockImplementation(async () => {
+      client.setQueryData(key, edited);
+      return server;
+    });
+    expect((await fetchDeckDetail(client, server.id))?.name).toBe('Edited');
+  });
+
+  test('a refetch keeps an edit that is still waiting to be saved', async () => {
+    const { client, server, key, edited } = setup();
+    client.setQueryData(key, edited);
+    pendingSave = true;
+    getDeck.mockImplementation(async () => server);
+    expect((await fetchDeckDetail(client, server.id))?.name).toBe('Edited');
+  });
+
+  test('a finished save or list refresh does not undo a newer edit', async () => {
+    const { client, server, key, edited, cachedName } = setup();
+    client.setQueryData(key, edited);
+    pendingSave = true;
+    applySavedDeck(client, server);
+    expect(cachedName()).toBe('Edited');
+
+    const newer = { ...server, updatedAt: server.updatedAt + 60_000 };
+    listDecks.mockImplementation(async () => [
+      { ...newer, versions: [{ id: 'dver_a' }] } as unknown as typeof server,
+    ]);
+    await prefetchOwnedDecks(client);
+    expect(cachedName()).toBe('Edited');
+
+    pendingSave = false;
+    applySavedDeck(client, server);
+    expect(cachedName()).toBe('Server');
   });
 });

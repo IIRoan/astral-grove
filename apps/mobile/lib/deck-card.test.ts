@@ -103,6 +103,21 @@ describe('deck version serialize', () => {
   });
 });
 
+describe('deserializeDeck', () => {
+  test('adds up copies of one card listed under two printings', () => {
+    const serialized = serializeDeck(createEmptyDeck('Imported'));
+    const entry = (variantNumber: string, count: number) => ({
+      card: { name: 'Defy', variantNumber } as unknown as DeckCard,
+      count,
+    });
+    const deck = deserializeDeck({
+      ...serialized,
+      mainDeck: [entry('OGN-010', 2), entry('OGN-010a', 1)],
+    });
+    expect(serializeDeck(deck).mainDeck).toEqual([entry('OGN-010', 3)]);
+  });
+});
+
 describe('deckCardFromListItem', () => {
   test('keeps super and detects Signature cards from it', () => {
     const card = deckCardFromListItem({
