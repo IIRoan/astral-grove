@@ -1,5 +1,10 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from '@tanstack/react-query';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import type { CardListItem } from '@riftbound/contracts';
@@ -10,6 +15,11 @@ import { bumpCollectionMutationGeneration } from '@/hooks/collectionMutationGene
 const getCollection = mock(async (): Promise<CollectionEntry[]> => []);
 const persistCollection = mock(async (): Promise<void> => undefined);
 const addToCollection = mock(async (): Promise<void> => undefined);
+const readPersistedCollection = mock(
+  async (): Promise<CollectionEntry[] | null> => null
+);
+const fetchQuantities = mock(async () => []);
+let user: { id: string } | null = null;
 mock.module('@/services/collectionService', () => ({
   getCollection,
   addDetailToCollection: mock(),
@@ -19,19 +29,45 @@ mock.module('@/services/collectionService', () => ({
 }));
 mock.module('@/services/collectionCacheService', () => ({
   persistCollection,
-  readPersistedCollection: mock(async () => null),
+  readPersistedCollection,
 }));
 mock.module('@/services/remoteCollectionService', () => ({
-  fetchRemoteCollectionQuantities: mock(async () => []),
+  fetchRemoteCollectionQuantities: fetchQuantities,
 }));
-mock.module('@/hooks/useCollectionShare', () => ({ useCollectionShareStatus: mock() }));
+mock.module('@/hooks/useCollectionShare', () => ({
+  useCollectionShareStatus: () => ({ data: { shared: false } }),
+}));
 mock.module('@/src/lib/auth-client', () => ({
-  authClient: { useSession: mock(() => ({ data: null })) },
+  authClient: { useSession: () => ({ data: user && { user } }) },
 }));
 
-const { prefetchCollection, useCollectionMutations } =
-  await import('@/hooks/useCollection');
+const {
+  hydrateCollectionCache,
+  prefetchCollection,
+  useCollection,
+  useCollectionMutations,
+  useCollectionOwnership,
+} = await import('@/hooks/useCollection');
+const entry = (variantNumber: string, quantity = 1) =>
+  ({ variantNumber, quantity, isFoil: false, updatedAt: 1 }) as CollectionEntry;
+const nextTick = () => new Promise((resolve) => setTimeout(resolve, 5));
+const inClient = (client: QueryClient, Probe: () => null) =>
+  renderToString(createElement(QueryClientProvider, { client }, createElement(Probe)));
+
+/** Mounts the query the hook asked for, since effects do not run in a server render. */
+function mountCollection(client: QueryClient): () => void {
+  inClient(client, () => {
+    useCollection();
+    return null;
+  });
+  const query = client.getQueryCache().find({ queryKey: collectionQueryKeys.all });
+  return new QueryObserver(client, {
+    ...(query?.options as object),
+    queryKey: collectionQueryKeys.all,
+  }).subscribe(() => undefined);
+}
 beforeEach(() => {
+  user = null;
   getCollection.mockReset();
   persistCollection.mockReset();
   addToCollection.mockClear();
@@ -140,4 +176,96 @@ test('a stale refresh preserves optimistic collection and ownership data', async
     'OGN-001::std': 1,
   });
   expect(persistCollection).not.toHaveBeenCalled();
+});
+
+test('an old list is fetched again on mount and on focus without sharing', async () => {
+  user = { id: 'u1' };
+  const client = new QueryClient();
+  client.mount();
+  const old = { updatedAt: Date.now() - 6 * 60_000 };
+  client.setQueryData(collectionQueryKeys.all, [entry('OGN-001')], old);
+  getCollection.mockResolvedValue([entry('OGN-002')]);
+  const unmount = mountCollection(client);
+  try {
+    await nextTick();
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    expect(client.getQueryData(collectionQueryKeys.all)).toEqual([entry('OGN-002')]);
+
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await nextTick();
+    expect(getCollection).toHaveBeenCalledTimes(1);
+
+    client.setQueryData(collectionQueryKeys.all, [entry('OGN-001')], old);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await nextTick();
+    expect(getCollection).toHaveBeenCalledTimes(2);
+  } finally {
+    focusManager.setFocused(undefined);
+    unmount();
+    client.unmount();
+  }
+});
+
+test('the copy from disk is shown but still checked with the server', async () => {
+  const client = new QueryClient();
+  readPersistedCollection.mockResolvedValueOnce([entry('OGN-001')]);
+  getCollection.mockResolvedValue([entry('OGN-002')]);
+  await hydrateCollectionCache(client);
+  expect(client.getQueryData(collectionQueryKeys.all)).toEqual([entry('OGN-001')]);
+  await prefetchCollection(client);
+  expect(client.getQueryData(collectionQueryKeys.all)).toEqual([entry('OGN-002')]);
+});
+
+test('a refresh during an edit keeps the edit and runs again once it is saved', async () => {
+  user = { id: 'u1' };
+  const client = new QueryClient();
+  client.setQueryData(collectionQueryKeys.all, [entry('OGN-001')]);
+  let add!: ReturnType<typeof useCollectionMutations>['addCard']['mutateAsync'];
+  inClient(client, () => {
+    add = useCollectionMutations().addCard.mutateAsync;
+    return null;
+  });
+  let save!: () => void;
+  addToCollection.mockImplementationOnce(
+    () => new Promise<void>((resolve) => (save = resolve))
+  );
+  getCollection.mockResolvedValue([entry('OGN-001')]);
+  const unmount = mountCollection(client);
+  try {
+    const card = { variantNumber: 'OGN-001', name: 'Ahri', printings: [] };
+    const saving = add({ card: card as unknown as CardListItem });
+    await nextTick();
+    await client.refetchQueries({ queryKey: collectionQueryKeys.all, exact: true });
+    await nextTick();
+    const shown = () =>
+      client.getQueryData<CollectionEntry[]>(collectionQueryKeys.all)?.[0]?.quantity;
+    expect(getCollection).toHaveBeenCalledTimes(1);
+    expect(shown()).toBe(2);
+
+    getCollection.mockResolvedValue([entry('OGN-001', 2), entry('OGN-002')]);
+    save();
+    await saving;
+    await nextTick();
+    expect(getCollection).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(collectionQueryKeys.all)).toHaveLength(2);
+  } finally {
+    unmount();
+  }
+});
+
+test('owned counts of a closed card are dropped within seconds', () => {
+  user = { id: 'u1' };
+  const client = new QueryClient({
+    defaultOptions: { queries: { gcTime: 86_400_000 } },
+  });
+  inClient(client, () => {
+    useCollectionOwnership(['OGN-001']);
+    return null;
+  });
+  const query = client
+    .getQueryCache()
+    .find({ queryKey: collectionQueryKeys.ownership(['OGN-001']) });
+  expect(query?.gcTime).toBeLessThanOrEqual(10_000);
 });

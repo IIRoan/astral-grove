@@ -168,6 +168,39 @@ describe('appBootstrapService', () => {
     expect(preloadCollectionDashboardAssets).not.toHaveBeenCalled();
   });
 
+  test('bootstrapLocal waits for the sign-in artwork only when nobody is signed in', async () => {
+    await bootstrapLocal(new QueryClient());
+    expect(preloadCriticalLocalAssets).toHaveBeenLastCalledWith({ signedIn: false });
+    readLastCachedUserId.mockImplementation(async () => 'user-a');
+    await bootstrapLocal(new QueryClient());
+    expect(preloadCriticalLocalAssets).toHaveBeenLastCalledWith({ signedIn: true });
+  });
+
+  test('signing in downloads thumbnails of decks and wishlist, not the collection art', async () => {
+    const client = new QueryClient();
+    client.setQueryData(
+      collectionQueryKeys.all,
+      Array.from({ length: 200 }, (_, i) => ({
+        variantNumber: `OGN-${String(i)}`,
+        imageUrl: `https://img/collection-${String(i)}.webp`,
+        updatedAt: i,
+        addedAt: i,
+      }))
+    );
+    prefetchWishlist.mockImplementation(async () => {
+      client.setQueryData(wishlistQueryKeys.all, [
+        { imageUrl: 'https://img/wish.webp' },
+      ]);
+    });
+    await refreshSignedInUser(client, { userId: 'user-a' });
+    const calls = prefetchImageUris.mock.calls as unknown as [
+      string[],
+      { width?: number },
+    ][];
+    expect(calls.flatMap(([uris]) => uris)).toEqual(['https://img/wish.webp']);
+    expect(calls.map(([, options]) => options.width)).toEqual([160]);
+  });
+
   test('bootstrapCatalog prefetches filters, index, and warms images', async () => {
     const client = new QueryClient();
     await bootstrapCatalog(client);

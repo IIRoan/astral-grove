@@ -19,7 +19,8 @@ export async function hydrateWishlistCache(queryClient: QueryClient): Promise<vo
   const cached = await readPersistedWishlist();
   if (!cached?.length) return;
   if (!queryClient.getQueryData<WishlistEntry[]>(wishlistQueryKeys.all)) {
-    queryClient.setQueryData(wishlistQueryKeys.all, cached);
+    // Age 0: the copy from disk is shown while the server is asked.
+    queryClient.setQueryData(wishlistQueryKeys.all, cached, { updatedAt: 0 });
   }
 }
 

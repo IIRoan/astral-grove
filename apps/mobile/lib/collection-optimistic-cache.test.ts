@@ -50,6 +50,35 @@ describe('applyCollectionQuantity', () => {
     expect(getOwnershipRecord(client)['OGN-001']).toBe(1);
   });
 
+  test('an edit does not make an old list look fresh', () => {
+    const client = new QueryClient();
+    const fetchedAt = Date.now() - 60_000;
+    const seed = {
+      name: 'Vi',
+      imageUrl: '',
+      setCode: 'OGN',
+      rarity: 'Rare',
+      type: 'Unit',
+      variantLabel: 'Standard',
+      isFoil: false,
+    };
+    const state = () => client.getQueryState(collectionQueryKeys.all);
+
+    client.setQueryData(collectionQueryKeys.all, [], { updatedAt: fetchedAt });
+    for (const quantity of [1, 2, 0]) {
+      applyCollectionQuantity(client, 'OGN-001', quantity, seed);
+      expect(state()?.dataUpdatedAt).toBe(fetchedAt);
+    }
+
+    void client.invalidateQueries({ queryKey: collectionQueryKeys.all, exact: true });
+    applyCollectionQuantity(client, 'OGN-001', 1, seed);
+    expect(state()?.dataUpdatedAt).toBe(0);
+
+    const empty = new QueryClient();
+    applyCollectionQuantity(empty, 'OGN-001', 1, seed);
+    expect(empty.getQueryState(collectionQueryKeys.all)?.dataUpdatedAt).toBe(0);
+  });
+
   test('search merge shows new qty immediately after increment (catalog path)', () => {
     const client = new QueryClient();
     const row: CollectionEntry = {

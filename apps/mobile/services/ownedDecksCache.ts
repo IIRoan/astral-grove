@@ -58,30 +58,16 @@ function seedDeckDetailCaches(queryClient: QueryClient, decks: DeckState[]): voi
   }
 }
 
-function isDeckDetailQueryKey(
-  queryKey: readonly unknown[]
-): queryKey is readonly ['decks', string] {
-  return (
-    queryKey.length === 2 &&
-    queryKey[0] === 'decks' &&
-    typeof queryKey[1] === 'string' &&
-    queryKey[1] !== 'list' &&
-    queryKey[1] !== 'browse'
-  );
-}
-
-/** Drop detail caches for decks removed on another device. */
-export function pruneMissingDeckDetailCaches(
+/** Drop detail caches for decks removed on another device; decks never listed as owned are not ours to drop. */
+function pruneMissingDeckDetailCaches(
   queryClient: QueryClient,
   decks: DeckState[]
 ): void {
   const keep = new Set(decks.map((deck) => deck.id));
-  for (const [queryKey] of queryClient.getQueriesData({
-    queryKey: deckQueryKeys.all,
-  })) {
-    if (!isDeckDetailQueryKey(queryKey)) continue;
-    if (keep.has(queryKey[1])) continue;
-    queryClient.removeQueries({ queryKey });
+  const listed = queryClient.getQueryData<DeckState[]>(deckQueryKeys.list('owned'));
+  for (const { id } of listed ?? []) {
+    if (!keep.has(id))
+      queryClient.removeQueries({ queryKey: deckQueryKeys.detail(id) });
   }
 }
 

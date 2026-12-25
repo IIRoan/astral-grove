@@ -31,22 +31,23 @@ export function AuthGate({
   const verificationQuery = useEmailVerificationRequired();
   const verificationRequired = verificationQuery.data === true;
 
-  useEffect(() => {
-    if (!isPending) {
-      setSessionReady(true);
-    }
-  }, [isPending]);
+  // A session restored from this device is enough; the server confirms it in the background.
+  if (!sessionReady && (!isPending || session?.user)) {
+    setSessionReady(true);
+  }
 
-  const unverifiedSession =
-    verificationRequired &&
-    Boolean(session?.user) &&
-    session?.user?.emailVerified === false;
+  const unverifiedUser = session?.user?.emailVerified === false ? session.user : null;
+  // No answer counts as required, so a failed check cannot let an unverified account in.
+  const unverifiedEmail =
+    unverifiedUser && verificationQuery.data !== false
+      ? normalizeVerificationEmail(unverifiedUser.email)
+      : null;
 
   // Hold unverified sessions on the playmat once mail is configured.
   useEffect(() => {
-    if (!unverifiedSession || !session?.user?.email) return;
-    setPendingVerificationEmail(normalizeVerificationEmail(session.user.email));
-  }, [unverifiedSession, session?.user?.email]);
+    if (!verificationRequired || !unverifiedEmail) return;
+    setPendingVerificationEmail(unverifiedEmail);
+  }, [verificationRequired, unverifiedEmail]);
 
   // Drop the verify gate only after the account is confirmed.
   useEffect(() => {
@@ -56,7 +57,7 @@ export function AuthGate({
   }, [session?.user?.emailVerified, pendingVerificationEmail]);
 
   // First session resolve only — later refetches must not remount the login UI.
-  if (!sessionReady || verificationQuery.isPending) {
+  if (!sessionReady || (unverifiedUser && verificationQuery.isPending)) {
     return (
       <View
         className="flex-1 bg-background"
@@ -67,7 +68,8 @@ export function AuthGate({
     );
   }
 
-  const holdForVerification = Boolean(pendingVerificationEmail) || unverifiedSession;
+  const heldEmail = pendingVerificationEmail ?? unverifiedEmail;
+  const holdForVerification = heldEmail !== null;
 
   if (allowGuest && !session?.user && !holdForVerification) {
     return <>{children}</>;
@@ -81,7 +83,7 @@ export function AuthGate({
           screenLayout={wide ? 'wide' : 'mobile'}
           mode={mode}
           onModeChange={setMode}
-          pendingVerificationEmail={pendingVerificationEmail}
+          pendingVerificationEmail={heldEmail}
           onPendingVerificationEmailChange={setPendingVerificationEmail}
         />
       </AuthPlaymat>

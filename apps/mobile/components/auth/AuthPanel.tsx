@@ -39,7 +39,7 @@ import { useValueChangeFlag } from '@/hooks/useValueChangeFlag';
 import { normalizeVerificationEmail } from '@/lib/email-verification';
 import { resolvePasswordResetRedirectTo } from '@/lib/password-reset';
 import { cn } from '@/lib/utils';
-import { clearLocalAccountData } from '@/services/accountCleanupService';
+import { signOutOfDevice } from '@/services/accountSession';
 import { migrateLocalCollectionToRemote } from '@/services/collectionService';
 import { invalidateUserDataQueries } from '@/src/api/queryClient';
 import { authClient } from '@/src/lib/auth-client';
@@ -380,6 +380,17 @@ export function AuthPanel({
     setPassword('');
   };
 
+  const continueIfVerified = async () => {
+    const credential = pendingCredential.current;
+    if (!credential || credential.email !== verificationEmail) return false;
+    const result = await authClient.signIn.email(credential).catch(() => null);
+    // A wrong password stays wrong; asking again would only use up sign-in attempts.
+    if (result?.error?.status === 401) pendingCredential.current = null;
+    if (!result || result.error) return false;
+    await finishAuthenticated();
+    return true;
+  };
+
   const returnToSignIn = (emailValue: string, message: string) => {
     pendingCredential.current = null;
     setOtpSentWithAuth(false);
@@ -493,9 +504,7 @@ export function AuthPanel({
   const handleSignOut = async () => {
     setBusy(true);
     try {
-      await authClient.signOut();
-      await sessionQuery.refetch();
-      await clearLocalAccountData(queryClient);
+      await signOutOfDevice(queryClient);
     } finally {
       setBusy(false);
     }
@@ -575,6 +584,7 @@ export function AuthPanel({
       email={verificationEmail}
       // Restore/AuthGate: request OTP; fresh sign-up/sign-in already sent by Better Auth.
       autoSendOnMount={!otpSentWithAuth}
+      continueIfVerified={continueIfVerified}
       onVerified={async () => {
         const credential = pendingCredential.current;
         const result =

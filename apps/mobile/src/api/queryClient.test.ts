@@ -16,6 +16,7 @@ const {
   mutationLogContext,
   removeUserDataQueries,
 } = await import('@/src/api/queryClient');
+import { RequestTimeoutError } from '@/lib/api-fetch';
 import {
   cardQueryKeys,
   catalogQueryKeys,
@@ -30,6 +31,16 @@ describe('createQueryClient', () => {
     expect(defaults?.refetchOnWindowFocus).toBe(true);
     expect(defaults?.refetchOnReconnect).toBe(true);
     expect(defaults?.staleTime).toBe(60_000);
+  });
+
+  test('retries a failed query once, but not one that ran out of time', () => {
+    const retry = createQueryClient().getDefaultOptions().queries?.retry as (
+      failures: number,
+      error: Error
+    ) => boolean;
+    expect(retry(0, new Error('HTTP 500'))).toBe(true);
+    expect(retry(1, new Error('HTTP 500'))).toBe(false);
+    expect(retry(0, new RequestTimeoutError())).toBe(false);
   });
 
   test('logs mutation failures with action meta and compact context', async () => {

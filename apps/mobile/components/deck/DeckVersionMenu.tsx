@@ -202,6 +202,10 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
       </View>
 
       <DeckVersionNameSheet
+        portalName="deck-version-name"
+        fieldLabel="Version name"
+        placeholder="Post-ban"
+        maxLength={60}
         open={nameMode != null}
         onOpenChange={(next) => {
           if (!next) {

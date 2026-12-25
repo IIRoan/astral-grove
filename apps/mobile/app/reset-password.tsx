@@ -6,6 +6,7 @@ import { ResetPasswordForm } from '@/components/auth/ResetPasswordForm';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { parsePasswordResetSearchParams } from '@/lib/password-reset';
+import { refreshSession } from '@/services/accountSession';
 
 function ResetPasswordMessage({
   title,
@@ -83,7 +84,11 @@ export default function ResetPasswordScreen() {
       <ResetPasswordForm
         token={token}
         onBackToSignIn={goHome}
-        onSuccess={() => setFinished(true)}
+        onSuccess={() => {
+          // A reset ends every session, including one still open in this browser.
+          void refreshSession();
+          setFinished(true);
+        }}
       />
     );
   }

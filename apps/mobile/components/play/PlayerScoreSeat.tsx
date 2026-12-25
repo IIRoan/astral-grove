@@ -7,8 +7,10 @@ import { playScoreHintClasses } from '@/lib/legend-catalog';
 import { MOTION, PRESS, PULSE_MS } from '@/lib/motion';
 import { PLAY_SEAT_PAD_X_NARROW, playSeatLayout } from '@/lib/responsive-layout';
 import {
+  gamesWon,
   getPlayFormat,
   isOneAwayFromVictory,
+  MATCH_WINS_NEEDED,
   seatDisplayName,
   type PlayFormatId,
   type SeatState,
@@ -258,7 +260,7 @@ function FinalPointCue({ compact }: { compact: boolean }) {
   );
 }
 
-function VictoryBanner({ compact }: { compact: boolean }) {
+function VictoryBanner({ compact, label }: { compact: boolean; label: string }) {
   const reduceMotion = useReduceMotion();
 
   return (
@@ -272,11 +274,12 @@ function VictoryBanner({ compact }: { compact: boolean }) {
               .mass(MOTION.smooth.mass)
       }
       pointerEvents="none"
+      accessibilityLiveRegion="polite"
     >
       <Text
         className={cn('font-semibold text-foreground', compact ? 'text-xs' : 'text-sm')}
       >
-        Victory
+        {label}
       </Text>
     </Animated.View>
   );
@@ -339,6 +342,7 @@ export function PlayerScoreSeat({
   const compact = density !== 'regular';
   const tight = density === 'tight';
   const format = getPlayFormat(formatId);
+  const games = gamesWon(seat, isWinner);
   const oneAway = isOneAwayFromVictory(seat.points, format.victoryScore);
   const surface = SEAT_SURFACE[seatIndex % SEAT_SURFACE.length] ?? 'bg-card';
   const name = seatDisplayName(seat);
@@ -451,17 +455,26 @@ export function PlayerScoreSeat({
           {format.trackMatchWins ? (
             <Text
               pointerEvents="none"
-              accessibilityLabel={`${seat.matchWins} match wins`}
+              accessibilityLabel={`${games} games won`}
               className="font-mono text-[11px] font-medium text-muted-foreground"
             >
-              Games {seat.matchWins}
+              Games {games}
             </Text>
           ) : null}
         </View>
 
         {oneAway && !isWinner ? <FinalPointCue compact={compact} /> : null}
 
-        {isWinner ? <VictoryBanner compact={compact} /> : null}
+        {isWinner ? (
+          <VictoryBanner
+            compact={compact}
+            label={
+              format.trackMatchWins && games >= MATCH_WINS_NEEDED
+                ? 'Wins the match'
+                : 'Victory'
+            }
+          />
+        ) : null}
 
         <Animated.View style={pointsStyle} pointerEvents="none">
           <Text

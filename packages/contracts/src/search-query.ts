@@ -84,12 +84,21 @@ export type SearchRankCard = {
   printings?: readonly { variantNumber: string; variantLabel: string }[] | undefined;
 };
 
+// Each keystroke re-reads the same card texts. The catalog needs about 7,000 entries.
+const NORMALIZED_TEXT_LIMIT = 20_000;
+const normalizedTexts = new Map<string, string>();
+
 /** Lowercase ASCII tokens; fold accents, then turn punctuation into spaces. */
 export function normalizeSearchText(raw: string): string {
-  return foldSearchAccents(raw)
+  const known = normalizedTexts.get(raw);
+  if (known !== undefined) return known;
+  const normalized = foldSearchAccents(raw)
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+  if (normalizedTexts.size >= NORMALIZED_TEXT_LIMIT) normalizedTexts.clear();
+  normalizedTexts.set(raw, normalized);
+  return normalized;
 }
 
 export function squashSearchText(raw: string): string {

@@ -6,63 +6,62 @@ export type {
 } from './styled-icon.types';
 export { createStyledSvg } from './createStyledSvg';
 
-import {
-  ArrowClockwiseIcon as PhosphorArrowClockwise,
-  ArrowsDownUpIcon as PhosphorArrowsDownUp,
-  BookOpenTextIcon as PhosphorBookOpenText,
-  BookmarkSimpleIcon as PhosphorBookmarkSimple,
-  BooksIcon as PhosphorBooks,
-  CalendarPlusIcon as PhosphorCalendarPlus,
-  CardholderIcon as PhosphorCardholder,
-  CardsIcon as PhosphorCards,
-  CardsThreeIcon as PhosphorCardsThree,
-  ChartBarIcon as PhosphorChartBar,
-  CameraIcon as PhosphorCamera,
-  CaretDownIcon as PhosphorCaretDown,
-  CaretLeftIcon as PhosphorCaretLeft,
-  CaretRightIcon as PhosphorCaretRight,
-  CaretUpIcon as PhosphorCaretUp,
-  CheckCircleIcon as PhosphorCheckCircle,
-  CheckIcon as PhosphorCheck,
-  CircleIcon as PhosphorCircle,
-  ClockIcon as PhosphorClock,
-  CloudArrowUpIcon as PhosphorCloudArrowUp,
-  CloudSlashIcon as PhosphorCloudSlash,
-  CompassIcon as PhosphorCompass,
-  DiceFiveIcon as PhosphorDiceFive,
-  DotsThreeVerticalIcon as PhosphorDotsThreeVertical,
-  DownloadSimpleIcon as PhosphorDownloadSimple,
-  EyeIcon as PhosphorEye,
-  FadersIcon as PhosphorFaders,
-  GearSixIcon as PhosphorGearSix,
-  GitDiffIcon as PhosphorGitDiff,
-  ImageIcon as PhosphorImage,
-  InfoIcon as PhosphorInfo,
-  LightningIcon as PhosphorLightning,
-  ListIcon as PhosphorList,
-  LockIcon as PhosphorLock,
-  MagnifyingGlassIcon as PhosphorMagnifyingGlass,
-  MinusIcon as PhosphorMinus,
-  PencilSimpleIcon as PhosphorPencilSimple,
-  PlusIcon as PhosphorPlus,
-  ShareNetworkIcon as PhosphorShareNetwork,
-  ShoppingCartIcon as PhosphorShoppingCart,
-  SidebarSimpleIcon as PhosphorSidebarSimple,
-  SignOutIcon as PhosphorSignOut,
-  SquaresFourIcon as PhosphorSquaresFour,
-  StackIcon as PhosphorStack,
-  StarIcon as PhosphorStar,
-  TrashIcon as PhosphorTrash,
-  TrayIcon as PhosphorTray,
-  UploadSimpleIcon as PhosphorUploadSimple,
-  VideoCameraIcon as PhosphorVideoCamera,
-  WarningCircleIcon as PhosphorWarningCircle,
-  WarningIcon as PhosphorWarning,
-  XIcon as PhosphorX,
-  LinkSimpleIcon as PhosphorLinkSimple,
-  CopySimpleIcon as PhosphorCopySimple,
-  HashIcon as PhosphorHash,
-} from 'phosphor-react-native';
+// One file per icon: the package index pulls all of its 1,500 icons into the bundle.
+import { ArrowClockwiseIcon as PhosphorArrowClockwise } from 'phosphor-react-native/src/icons/ArrowClockwise';
+import { ArrowsDownUpIcon as PhosphorArrowsDownUp } from 'phosphor-react-native/src/icons/ArrowsDownUp';
+import { BookOpenTextIcon as PhosphorBookOpenText } from 'phosphor-react-native/src/icons/BookOpenText';
+import { BookmarkSimpleIcon as PhosphorBookmarkSimple } from 'phosphor-react-native/src/icons/BookmarkSimple';
+import { BooksIcon as PhosphorBooks } from 'phosphor-react-native/src/icons/Books';
+import { CalendarPlusIcon as PhosphorCalendarPlus } from 'phosphor-react-native/src/icons/CalendarPlus';
+import { CardholderIcon as PhosphorCardholder } from 'phosphor-react-native/src/icons/Cardholder';
+import { CardsIcon as PhosphorCards } from 'phosphor-react-native/src/icons/Cards';
+import { CardsThreeIcon as PhosphorCardsThree } from 'phosphor-react-native/src/icons/CardsThree';
+import { ChartBarIcon as PhosphorChartBar } from 'phosphor-react-native/src/icons/ChartBar';
+import { CameraIcon as PhosphorCamera } from 'phosphor-react-native/src/icons/Camera';
+import { CaretDownIcon as PhosphorCaretDown } from 'phosphor-react-native/src/icons/CaretDown';
+import { CaretLeftIcon as PhosphorCaretLeft } from 'phosphor-react-native/src/icons/CaretLeft';
+import { CaretRightIcon as PhosphorCaretRight } from 'phosphor-react-native/src/icons/CaretRight';
+import { CaretUpIcon as PhosphorCaretUp } from 'phosphor-react-native/src/icons/CaretUp';
+import { CheckCircleIcon as PhosphorCheckCircle } from 'phosphor-react-native/src/icons/CheckCircle';
+import { CheckIcon as PhosphorCheck } from 'phosphor-react-native/src/icons/Check';
+import { CircleIcon as PhosphorCircle } from 'phosphor-react-native/src/icons/Circle';
+import { ClockIcon as PhosphorClock } from 'phosphor-react-native/src/icons/Clock';
+import { CloudArrowUpIcon as PhosphorCloudArrowUp } from 'phosphor-react-native/src/icons/CloudArrowUp';
+import { CloudSlashIcon as PhosphorCloudSlash } from 'phosphor-react-native/src/icons/CloudSlash';
+import { CompassIcon as PhosphorCompass } from 'phosphor-react-native/src/icons/Compass';
+import { DiceFiveIcon as PhosphorDiceFive } from 'phosphor-react-native/src/icons/DiceFive';
+import { DotsThreeVerticalIcon as PhosphorDotsThreeVertical } from 'phosphor-react-native/src/icons/DotsThreeVertical';
+import { DownloadSimpleIcon as PhosphorDownloadSimple } from 'phosphor-react-native/src/icons/DownloadSimple';
+import { EyeIcon as PhosphorEye } from 'phosphor-react-native/src/icons/Eye';
+import { FadersIcon as PhosphorFaders } from 'phosphor-react-native/src/icons/Faders';
+import { GearSixIcon as PhosphorGearSix } from 'phosphor-react-native/src/icons/GearSix';
+import { GitDiffIcon as PhosphorGitDiff } from 'phosphor-react-native/src/icons/GitDiff';
+import { ImageIcon as PhosphorImage } from 'phosphor-react-native/src/icons/Image';
+import { InfoIcon as PhosphorInfo } from 'phosphor-react-native/src/icons/Info';
+import { LightningIcon as PhosphorLightning } from 'phosphor-react-native/src/icons/Lightning';
+import { ListIcon as PhosphorList } from 'phosphor-react-native/src/icons/List';
+import { LockIcon as PhosphorLock } from 'phosphor-react-native/src/icons/Lock';
+import { MagnifyingGlassIcon as PhosphorMagnifyingGlass } from 'phosphor-react-native/src/icons/MagnifyingGlass';
+import { MinusIcon as PhosphorMinus } from 'phosphor-react-native/src/icons/Minus';
+import { PencilSimpleIcon as PhosphorPencilSimple } from 'phosphor-react-native/src/icons/PencilSimple';
+import { PlusIcon as PhosphorPlus } from 'phosphor-react-native/src/icons/Plus';
+import { ShareNetworkIcon as PhosphorShareNetwork } from 'phosphor-react-native/src/icons/ShareNetwork';
+import { ShoppingCartIcon as PhosphorShoppingCart } from 'phosphor-react-native/src/icons/ShoppingCart';
+import { SidebarSimpleIcon as PhosphorSidebarSimple } from 'phosphor-react-native/src/icons/SidebarSimple';
+import { SignOutIcon as PhosphorSignOut } from 'phosphor-react-native/src/icons/SignOut';
+import { SquaresFourIcon as PhosphorSquaresFour } from 'phosphor-react-native/src/icons/SquaresFour';
+import { StackIcon as PhosphorStack } from 'phosphor-react-native/src/icons/Stack';
+import { StarIcon as PhosphorStar } from 'phosphor-react-native/src/icons/Star';
+import { TrashIcon as PhosphorTrash } from 'phosphor-react-native/src/icons/Trash';
+import { TrayIcon as PhosphorTray } from 'phosphor-react-native/src/icons/Tray';
+import { UploadSimpleIcon as PhosphorUploadSimple } from 'phosphor-react-native/src/icons/UploadSimple';
+import { VideoCameraIcon as PhosphorVideoCamera } from 'phosphor-react-native/src/icons/VideoCamera';
+import { WarningCircleIcon as PhosphorWarningCircle } from 'phosphor-react-native/src/icons/WarningCircle';
+import { WarningIcon as PhosphorWarning } from 'phosphor-react-native/src/icons/Warning';
+import { XIcon as PhosphorX } from 'phosphor-react-native/src/icons/X';
+import { LinkSimpleIcon as PhosphorLinkSimple } from 'phosphor-react-native/src/icons/LinkSimple';
+import { CopySimpleIcon as PhosphorCopySimple } from 'phosphor-react-native/src/icons/CopySimple';
+import { HashIcon as PhosphorHash } from 'phosphor-react-native/src/icons/Hash';
 import { createStyledSvg } from './createStyledSvg';
 
 export { ThemedIcon } from './themed-icon';

@@ -64,7 +64,11 @@ export default function BrowseDecksScreen() {
           isLoading: browseQuery.isLoading && !browseQuery.data,
           isFetching: browseQuery.isFetching,
           isError: browseQuery.isError,
-          refetch: () => void browseQuery.refetch(),
+          isLoadingError: browseQuery.isLoadingError,
+          refetch: () =>
+            void (browseQuery.isFetchNextPageError
+              ? browseQuery.fetchNextPage()
+              : browseQuery.refetch()),
         }}
         emptyTitle="No decks found"
         emptyDescription={

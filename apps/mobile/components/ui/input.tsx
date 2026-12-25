@@ -5,9 +5,11 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
 } from 'react';
-import { Pressable, TextInput as RNTextInput, View } from 'react-native';
+import { Platform, Pressable, TextInput as RNTextInput, View } from 'react-native';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -27,7 +29,7 @@ import {
   inputAddonVariants,
 } from '@/components/ui/input.variants';
 import { DEFAULT_SANS, textFontStyleForClassName } from '@/lib/fonts';
-import { cn } from '@/lib/utils';
+import { cn, mergeRefs } from '@/lib/utils';
 import { Button, ButtonIcon } from './button';
 
 const ANIMATION_DURATION = 120;
@@ -59,7 +61,22 @@ const useInputAddonButtonContext = () => {
   return context;
 };
 
-export const Input = ({ className, disabled, style, ...props }: InputProps) => {
+export const Input = ({
+  className,
+  disabled,
+  style,
+  autoFocus,
+  ref,
+  ...props
+}: InputProps) => {
+  const fieldRef = useRef<RNTextInput>(null);
+  // The browser's own autofocus scrolls the page to a field whose sheet is still off screen.
+  const focusInPlace = Platform.OS === 'web' && autoFocus === true;
+  useLayoutEffect(() => {
+    if (!focusInPlace) return;
+    (fieldRef.current as unknown as HTMLElement | null)?.focus({ preventScroll: true });
+  }, [focusInPlace]);
+
   const merged = cn(
     'grow font-sans font-normal text-base text-foreground leading-tight outline-none focus:outline-none',
     className
@@ -77,6 +94,8 @@ export const Input = ({ className, disabled, style, ...props }: InputProps) => {
       editable={!disabled}
       placeholderTextColorClassName="accent-muted-foreground"
       {...props}
+      autoFocus={autoFocus && !focusInPlace}
+      ref={mergeRefs(fieldRef, ref)}
     />
   );
 };

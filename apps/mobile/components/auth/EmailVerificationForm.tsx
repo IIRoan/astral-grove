@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { AppState, Keyboard, View } from 'react-native';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Text } from '@/components/ui/text';
@@ -12,9 +12,14 @@ import {
 } from '@/lib/email-verification';
 import { authClient } from '@/src/lib/auth-client';
 
+/** Keeps switching between mail and app within the server's sign-in limit. */
+const LINK_CHECK_INTERVAL_MS = 10_000;
+
 type EmailVerificationFormProps = {
   email: string;
   onVerified: () => Promise<void> | void;
+  /** Continues when the mailed link was used elsewhere; resolves false while it was not. */
+  continueIfVerified?: () => Promise<boolean>;
   onChangeEmail?: () => void;
   className?: string;
   initialOtp?: string;
@@ -27,6 +32,7 @@ type EmailVerificationFormProps = {
 export function EmailVerificationForm({
   email,
   onVerified,
+  continueIfVerified,
   onChangeEmail,
   className,
   initialOtp = '',
@@ -43,6 +49,7 @@ export function EmailVerificationForm({
   const [resendNote, setResendNote] = useState<string | null>(null);
   const autoSentRef = useRef(false);
   const submitting = useRef(false);
+  const lastLinkCheck = useRef(0);
 
   const verify = async (nextOtp: string) => {
     if (submitting.current) return;
@@ -63,6 +70,8 @@ export function EmailVerificationForm({
         otp: code,
       });
       if (result.error) {
+        // Using the link also uses up the code.
+        if (await continueIfVerified?.()) return;
         setError(result.error.message ?? 'Verification failed');
         return;
       }
@@ -105,6 +114,17 @@ export function EmailVerificationForm({
     autoSentRef.current = true;
     void resend({ silent: true });
   }, [autoSendOnMount, normalizedEmail]);
+
+  useEffect(() => {
+    if (!continueIfVerified) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active' || submitting.current) return;
+      if (Date.now() - lastLinkCheck.current < LINK_CHECK_INTERVAL_MS) return;
+      lastLinkCheck.current = Date.now();
+      void continueIfVerified().catch(() => undefined);
+    });
+    return () => subscription.remove();
+  }, [continueIfVerified]);
 
   return (
     <View className={className}>

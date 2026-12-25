@@ -111,6 +111,8 @@ test('shared links open anonymously and stop displaying the deck after revocatio
   await expect(
     page.getByRole('button', { name: 'Import to my decks', exact: true })
   ).toHaveCount(0);
+  // That link would hand the private share token to another site.
+  await expect(page.getByText('Open on Piltover Archive')).toHaveCount(0);
   expect(privateRequests).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath('anonymous-deck.png') });
   shared = false;

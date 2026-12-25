@@ -20,7 +20,7 @@ import { tabIdFromPathname, type AppTabId } from '@/lib/tab-route';
 import { cn } from '@/lib/utils';
 import { authClient } from '@/src/lib/auth-client';
 import { useQueryClient } from '@tanstack/react-query';
-import { clearLocalAccountData } from '@/services/accountCleanupService';
+import { signOutOfDevice } from '@/services/accountSession';
 import { hapticPress } from '@/utils/haptics';
 import { Image } from 'expo-image';
 import { usePathname, useRouter } from 'expo-router';
@@ -97,8 +97,7 @@ export function SideRail() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const active = tabIdFromPathname(pathname);
-  const sessionQuery = authClient.useSession();
-  const { data: session } = sessionQuery;
+  const { data: session } = authClient.useSession();
   const queryClient = useQueryClient();
   const reduceMotion = useReduceMotion();
 
@@ -126,12 +125,6 @@ export function SideRail() {
     height: RAIL_ITEM_HEIGHT,
     transform: [{ translateY: indicatorY.value }],
   }));
-
-  const handleSignOut = async () => {
-    await authClient.signOut();
-    await sessionQuery.refetch();
-    await clearLocalAccountData(queryClient);
-  };
 
   const userName = session?.user?.name ?? '';
   const userId = session?.user?.id;
@@ -269,7 +262,7 @@ export function SideRail() {
                 contentClassName="items-center justify-center"
                 onPress={() => {
                   void hapticPress();
-                  void handleSignOut();
+                  void signOutOfDevice(queryClient);
                 }}
               >
                 <LogOutIcon className="size-4 text-muted-foreground" />

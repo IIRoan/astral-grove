@@ -42,6 +42,46 @@ describe('replaceDeckLegend', () => {
     expect([...next.sideboard.keys()]).toEqual(['Spiderling']);
   });
 
+  const colored = (name: string, colors: string[], tags: string[] = []) => ({
+    ...card(name, tags),
+    colors,
+  });
+  const jinx = colored('Jinx, Loose Cannon', ['Fury', 'Chaos'], ['Jinx']);
+  const runes = (...entries: [DeckCard, number][]) =>
+    new Map(entries.map(([entry, count]) => [entry.name, { card: entry, count }]));
+  const fury = colored('Fury Rune', ['Fury']);
+  const chaos = colored('Chaos Rune', ['Chaos']);
+  const jinxDeck = {
+    ...createEmptyDeck('Rockets'),
+    legend: jinx,
+    champion: colored('Jinx, Rebel', ['Fury'], ['Jinx']),
+    runes: runes([fury, 8], [chaos, 4]),
+  };
+
+  test.each([
+    ['another printing of the same Legend', jinxDeck],
+    ['a Legend the import could not find', { ...jinxDeck, legend: null }],
+  ])('keeps the champion and runes for %s', (_label, deck) => {
+    const next = replaceDeckLegend(deck, { ...jinx, variantNumber: 'OGN-251a' });
+
+    expect(next.legend?.variantNumber).toBe('OGN-251a');
+    expect(next.champion).toBe(jinxDeck.champion);
+    expect(next.runes).toBe(jinxDeck.runes);
+  });
+
+  test('drops a champion or runes outside the new Legend domains', () => {
+    const next = replaceDeckLegend(jinxDeck, { ...jinx, colors: ['Chaos', 'Mind'] });
+
+    expect(next.champion).toBeNull();
+    expect(next.runes.size).toBe(0);
+  });
+
+  test('an incomplete rune deck is cleared so the automatic split fills it', () => {
+    const deck = { ...jinxDeck, runes: runes([fury, 8]) };
+
+    expect(replaceDeckLegend(deck, jinx).runes.size).toBe(0);
+  });
+
   test('Pre-Rift has no Legend-specific cards, so nothing else changes', () => {
     const deck = teemoDeck('pre-rift');
     const next = replaceDeckLegend(deck, evelynn);

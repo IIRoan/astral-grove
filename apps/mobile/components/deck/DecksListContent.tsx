@@ -14,6 +14,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty';
+import { Text } from '@/components/ui/text';
 import { useScreenLayout } from '@/components/shell/ScreenLayout';
 import { DECK_GRID_GAP, deckGridTileWidth } from '@/lib/responsive-layout';
 import type { DeckListLayout } from '@/lib/deck-list';
@@ -23,8 +24,8 @@ import { hapticPress } from '@/utils/haptics';
 
 export interface DecksListQueryStatus {
   isLoading: boolean;
-  isFetching: boolean;
-  isError: boolean;
+  /** Failed with nothing loaded; a failed refresh keeps the decks and reports in the footer. */
+  isLoadingError: boolean;
 }
 
 export interface DecksListEmptyActions {
@@ -106,7 +107,7 @@ export function DecksListContent({
   listHeader,
 }: DecksListContentProps) {
   const { paddingBottomInline } = useScreenLayout();
-  const { isLoading, isFetching: _isFetching, isError } = queryStatus;
+  const { isLoading, isLoadingError } = queryStatus;
   const { showCreate, showImport } = emptyActions;
   const showBlockingLoader = isLoading && decks.length === 0;
   const tileWidth = useOwnedDeckTileWidth(layout);
@@ -121,7 +122,7 @@ export function DecksListContent({
     );
   }
 
-  if (isError) {
+  if (isLoadingError) {
     return (
       <>
         {listHeader}
@@ -277,14 +278,33 @@ export function DecksListContent({
 export function DecksListLoadingFooter({
   isFetchingNextPage,
   showRefreshing,
+  failed,
+  onRetry,
 }: {
   isFetchingNextPage: boolean;
   showRefreshing: boolean;
+  failed: boolean;
+  onRetry: () => void;
 }) {
-  if (!isFetchingNextPage && !showRefreshing) return null;
+  if (isFetchingNextPage || showRefreshing) {
+    return (
+      <View className="items-center py-4">
+        <AppLoader size="sm" />
+      </View>
+    );
+  }
+  if (!failed) return null;
   return (
-    <View className="items-center py-4">
-      <AppLoader size="sm" />
+    <View
+      accessibilityLiveRegion="polite"
+      className="flex-row flex-wrap items-center justify-center gap-3 py-4"
+    >
+      <Text className="text-[13px] text-muted-foreground">
+        Could not update the list.
+      </Text>
+      <Button variant="outline" size="sm" className="w-auto" onPress={onRetry}>
+        <ButtonText>Retry</ButtonText>
+      </Button>
     </View>
   );
 }

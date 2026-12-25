@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import { QueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { createEmptyDeck } from '@/lib/deck-card';
 import { deckQueryKeys } from '@/src/api/queryKeys';
 import { createMemoryAsyncStorage } from '../test/memory-async-storage';
@@ -75,6 +75,30 @@ describe('ownedDecksCache', () => {
     expect(
       client.getQueryData(deckQueryKeys.detail(deletedElsewhere.id))
     ).toBeUndefined();
+  });
+
+  test('prefetch leaves a community deck alone while it loads and once it is open', async () => {
+    const community = {
+      ...createEmptyDeck('Community'),
+      id: 'community-deck',
+      readOnly: true,
+    };
+    const client = new QueryClient();
+    let finishLoading: (deck: typeof community) => void = () => undefined;
+    const observer = new QueryObserver(client, {
+      queryKey: deckQueryKeys.detail(community.id),
+      queryFn: () => new Promise<typeof community>((done) => (finishLoading = done)),
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+
+    await prefetchOwnedDecks(client);
+    finishLoading(community);
+    await Bun.sleep(0);
+    expect(observer.getCurrentResult().data?.name).toBe('Community');
+
+    await prefetchOwnedDecks(client);
+    expect(client.getQueryData(deckQueryKeys.detail(community.id))).toBe(community);
+    unsubscribe();
   });
 
   test('prefetchOwnedDecks fetches even when an in-memory list looks fresh', async () => {

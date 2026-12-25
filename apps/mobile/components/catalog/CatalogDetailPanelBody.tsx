@@ -20,7 +20,10 @@ import { useWishlistMutations } from '@/hooks/useWishlistMutations';
 import { useRequireAccount } from '@/hooks/useRequireAccount';
 import type { WishlistPriceItem } from '@/hooks/useWishlistPrices';
 import type { useVariantPriceHistory } from '@/hooks/useVariantPriceHistory';
-import { buildCatalogDetailListItem } from '@/components/catalog/catalogDetailListItem';
+import {
+  buildCatalogDetailListItem,
+  pickedPrinting,
+} from '@/components/catalog/catalogDetailListItem';
 import { FACTORY_RADIUS_PANEL_CLASS } from '@/constants/factoryShape';
 import { isCardBannedAt, parseCollectionFinishKey } from '@riftbound/contracts';
 import {
@@ -110,10 +113,8 @@ export function CatalogDetailPanelBody({
   }, []);
 
   const addVariantToWishlist = useCallback(
-    async (targetVariantNumber: string) => {
-      const variant =
-        card.variants.find((item) => item.variantNumber === targetVariantNumber) ??
-        activeVariant;
+    async (printingId: string) => {
+      const variant = pickedPrinting(card.variants, printingId) ?? activeVariant;
 
       await addWishlist.mutateAsync({
         variantNumber: variant.variantNumber,
@@ -161,10 +162,8 @@ export function CatalogDetailPanelBody({
   const isWatchingActive = wishlistVariants.has(activeVariant.variantNumber);
   const watchedElsewhereCount = card.variants.filter(
     (variant) =>
-      wishlistVariants.has(variant.variantNumber) &&
-      !groupVariants.some(
-        (groupVariant) => groupVariant.variantNumber === variant.variantNumber
-      )
+      variant.variantNumber !== activeVariant.variantNumber &&
+      wishlistVariants.has(variant.variantNumber)
   ).length;
 
   const handleWatchPress = async () => {

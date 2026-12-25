@@ -4,6 +4,7 @@ import {
   validateDeck,
   deckOwnershipBorderClass,
   deckOwnershipTotals,
+  ownedCopiesForSection,
 } from '@/lib/deck-validation';
 import type { DeckCard } from '@/lib/deck-types';
 
@@ -53,6 +54,27 @@ describe('deckOwnershipTotals', () => {
       true
     );
     expect(totals).toEqual({ owned: 5, required: 7, missing: 2 });
+  });
+
+  test('copies of one card are not counted again for every section', () => {
+    const deck = createEmptyDeck();
+    const rebel = mockCard({ name: 'Rebel', super: 'Champion' });
+    deck.champion = rebel;
+    deck.mainDeck.set('Rebel', { card: rebel, count: 2 });
+    deck.sideboard.set('Rebel', { card: rebel, count: 1 });
+    const collection = new Map([['Rebel', 2]]);
+
+    expect(deckOwnershipTotals(deck, collection)).toEqual({
+      owned: 2,
+      required: 4,
+      missing: 2,
+    });
+    expect(
+      (['champion', 'mainDeck', 'sideboard'] as const).map((section) =>
+        ownedCopiesForSection(deck, section, 'Rebel', collection)
+      )
+    ).toEqual([2, 1, 0]);
+    expect(ownedCopiesForSection(deck, 'mainDeck', 'Rebel', new Map())).toBeNull();
   });
 });
 

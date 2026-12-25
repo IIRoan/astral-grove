@@ -63,8 +63,10 @@ export function deckBrowseSummaryLine(deck: DeckState): string | null {
   return parts.join(' · ');
 }
 
-export function deckArchiveViewUrl(deckId: string): string {
-  return `https://piltoverarchive.com/decks/view/${encodeURIComponent(deckId)}`;
+/** Only community decks exist there; the id of a shared deck is its private share token. */
+export function deckArchiveViewUrl(deck: DeckState): string | null {
+  if (!isBrowseDeck(deck)) return null;
+  return `https://piltoverarchive.com/decks/view/${encodeURIComponent(deck.id)}`;
 }
 
 export function deckBrowseFilterSegmentActive(

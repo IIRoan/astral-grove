@@ -60,6 +60,14 @@ function isNearMintEnglish(entry: CollectionEntry): boolean {
   );
 }
 
+/** An edit is not a fetch, so the list keeps the age of its last one. */
+function setEditedList(queryClient: QueryClient, entries: CollectionEntry[]) {
+  const state = queryClient.getQueryState(collectionQueryKeys.all);
+  queryClient.setQueryData(collectionQueryKeys.all, entries, {
+    updatedAt: state && !state.isInvalidated ? state.dataUpdatedAt : 0,
+  });
+}
+
 export function applyCollectionQuantity(
   queryClient: QueryClient,
   variantNumber: string,
@@ -78,8 +86,8 @@ export function applyCollectionQuantity(
   );
 
   if (quantity <= 0) {
-    queryClient.setQueryData(
-      collectionQueryKeys.all,
+    setEditedList(
+      queryClient,
       all.filter(
         (entry) => !(entry.variantNumber === variantNumber && entry.isFoil === isFoil)
       )
@@ -103,7 +111,7 @@ export function applyCollectionQuantity(
     const nextAll = all
       .map((entry) => updated.get(entry) ?? entry)
       .filter((entry) => entry.quantity > 0);
-    queryClient.setQueryData(collectionQueryKeys.all, nextAll);
+    setEditedList(queryClient, nextAll);
     queryClient.setQueryData(
       collectionQueryKeys.entry(variantNumber),
       ownedStacks(nextAll, variantNumber, isFoil)[0]
@@ -121,6 +129,6 @@ export function applyCollectionQuantity(
     addedAt: now,
     updatedAt: now,
   };
-  queryClient.setQueryData(collectionQueryKeys.all, [created, ...all]);
+  setEditedList(queryClient, [created, ...all]);
   queryClient.setQueryData(collectionQueryKeys.entry(variantNumber), created);
 }

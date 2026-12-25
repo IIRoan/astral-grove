@@ -21,7 +21,7 @@ interface DeckViewInfoPanelProps {
 
 export function DeckViewInfoPanel({ deck }: DeckViewInfoPanelProps) {
   const summary = deckBrowseSummaryLine(deck);
-  const archiveUrl = deckArchiveViewUrl(deck.id);
+  const archiveUrl = deckArchiveViewUrl(deck);
   const illegalNames = collectIllegalCardNames(deck);
   const hasBannedCards = deckHasBannedCards(deck);
   const status = deckListStatus(deck, new Map(), false);
@@ -48,7 +48,7 @@ export function DeckViewInfoPanel({ deck }: DeckViewInfoPanelProps) {
         <Text className="text-[13px] text-muted-foreground">{summary}</Text>
       ) : null}
 
-      {deck.videoUrl || deck.hasGuide || deck.hasMatchups ? (
+      {deck.videoUrl || (archiveUrl && (deck.hasGuide || deck.hasMatchups)) ? (
         <View className="flex-row flex-wrap gap-2">
           {deck.videoUrl ? (
             <Button
@@ -63,7 +63,7 @@ export function DeckViewInfoPanel({ deck }: DeckViewInfoPanelProps) {
               <ButtonText>Watch video</ButtonText>
             </Button>
           ) : null}
-          {deck.hasGuide ? (
+          {archiveUrl && deck.hasGuide ? (
             <Button
               variant="outline"
               size="sm"
@@ -76,7 +76,7 @@ export function DeckViewInfoPanel({ deck }: DeckViewInfoPanelProps) {
               <ButtonText>Read guide</ButtonText>
             </Button>
           ) : null}
-          {deck.hasMatchups ? (
+          {archiveUrl && deck.hasMatchups ? (
             <Button
               variant="outline"
               size="sm"
@@ -92,15 +92,17 @@ export function DeckViewInfoPanel({ deck }: DeckViewInfoPanelProps) {
         </View>
       ) : null}
 
-      <Pressable
-        accessibilityRole="link"
-        className="self-start active:opacity-80"
-        onPress={() => void openExternalUrl(archiveUrl)}
-      >
-        <Text className="text-[12px] font-medium text-foreground">
-          Open on Piltover Archive
-        </Text>
-      </Pressable>
+      {archiveUrl ? (
+        <Pressable
+          accessibilityRole="link"
+          className="self-start active:opacity-80"
+          onPress={() => void openExternalUrl(archiveUrl)}
+        >
+          <Text className="text-[12px] font-medium text-foreground">
+            Open on Piltover Archive
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

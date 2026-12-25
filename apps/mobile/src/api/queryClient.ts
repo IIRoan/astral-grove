@@ -1,5 +1,6 @@
 import { AppState, Platform } from 'react-native';
 import { MutationCache, QueryClient, focusManager } from '@tanstack/react-query';
+import { RequestTimeoutError } from '@/lib/api-fetch';
 import { logActionFailure } from '@/lib/logger';
 import {
   cardQueryKeys,
@@ -83,7 +84,9 @@ export function createQueryClient(): QueryClient {
         staleTime: 60_000,
         // Must exceed QUERY_PERSIST_MAX_AGE_MS so restored queries are not GC'd.
         gcTime: 24 * 60 * 60 * 1000,
-        retry: 1,
+        // A request that ran out of time already waited 30 seconds.
+        retry: (failures, error) =>
+          failures < 1 && !(error instanceof RequestTimeoutError),
         refetchOnWindowFocus: true,
         refetchOnReconnect: true,
       },

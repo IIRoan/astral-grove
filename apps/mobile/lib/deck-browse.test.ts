@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_DECK_BROWSE_FILTERS } from '@/constants/deckBrowse';
 import {
+  deckArchiveViewUrl,
   deckBrowseFilterSegmentActive,
   deckBrowseFilterSegmentSummary,
   deckBrowseSummaryLine,
@@ -171,5 +172,29 @@ describe('deckBrowseFilterSegmentSummary', () => {
         lookup
       )
     ).toBe('Vendetta, Origins');
+  });
+});
+
+describe('deckArchiveViewUrl', () => {
+  test('links a community deck to its page', () => {
+    expect(deckArchiveViewUrl(browseDeck({ id: 'pa/1' }))).toBe(
+      'https://piltoverarchive.com/decks/view/pa%2F1'
+    );
+  });
+
+  test('has no link for decks that only exist here', () => {
+    const importedCopy = browseDeck({
+      id: 'deck_copy',
+      source: 'owned',
+      readOnly: false,
+      upstreamId: 'pa-1',
+    });
+    const shared = browseDeck({
+      id: 'dshare_token',
+      source: 'owned',
+      shareToken: 'dshare_token',
+    });
+    expect(deckArchiveViewUrl(importedCopy)).toBeNull();
+    expect(deckArchiveViewUrl(shared)).toBeNull();
   });
 });

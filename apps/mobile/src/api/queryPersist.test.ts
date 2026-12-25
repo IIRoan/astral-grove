@@ -12,22 +12,10 @@ const { shouldPersistQuery, QUERY_PERSIST_KEY } =
   await import('@/src/api/queryPersist');
 
 describe('queryPersist', () => {
-  test('persists filters, collection, wishlist, and catalog meta', () => {
+  test('persists filters and catalog meta', () => {
     expect(
       shouldPersistQuery({
         queryKey: ['filters'],
-        state: { status: 'success' },
-      })
-    ).toBe(true);
-    expect(
-      shouldPersistQuery({
-        queryKey: ['collection'],
-        state: { status: 'success' },
-      })
-    ).toBe(true);
-    expect(
-      shouldPersistQuery({
-        queryKey: ['wishlist'],
         state: { status: 'success' },
       })
     ).toBe(true);
@@ -64,6 +52,19 @@ describe('queryPersist', () => {
         state: { status: 'success' },
       })
     ).toBe(false);
+  });
+
+  test('leaves the lists to their own disk copy, which is written with every change', () => {
+    const saved = (queryKey: string[]) =>
+      shouldPersistQuery({ queryKey, state: { status: 'success' } });
+    expect(saved(['collection', 'share'])).toBe(true);
+    expect(saved(['collection'])).toBe(false);
+    expect(saved(['wishlist'])).toBe(false);
+    expect(saved(['collection', 'ownership'])).toBe(false);
+    expect(saved(['collection', 'ownership', 'OGN-001,OGN-002'])).toBe(false);
+    expect(saved(['collection', 'prices'])).toBe(false);
+    // Left behind on disk by earlier versions.
+    expect(saved(['collection', 'insights', 'OGN-001:1'])).toBe(false);
   });
 
   test('skips unsuccessful queries', () => {

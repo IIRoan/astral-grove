@@ -12,6 +12,8 @@ type PlayCenterRailProps = {
   formatLabel: string;
   formatDescription: string;
   showNextGame?: boolean;
+  /** The next game starts a new match. */
+  matchOver?: boolean;
   onLeave: () => void;
   onReset: () => void;
   onOpenSettings: () => void;
@@ -54,6 +56,7 @@ export function PlayCenterRail({
   formatLabel,
   formatDescription,
   showNextGame = false,
+  matchOver = false,
   onLeave,
   onReset,
   onOpenSettings,
@@ -90,7 +93,7 @@ export function PlayCenterRail({
           >
             <PressableScale
               accessibilityRole="button"
-              accessibilityLabel="Start next game"
+              accessibilityLabel={matchOver ? 'Start new match' : 'Start next game'}
               onPress={() => {
                 void hapticPress();
                 onNextGame();
@@ -98,7 +101,9 @@ export function PlayCenterRail({
               className="rounded-[3px] border border-border bg-card-panel px-3 py-2"
               contentClassName="items-center justify-center"
             >
-              <Text className="text-xs font-normal text-foreground">Next</Text>
+              <Text className="text-xs font-normal text-foreground">
+                {matchOver ? 'New match' : 'Next'}
+              </Text>
             </PressableScale>
           </Animated.View>
         ) : null}

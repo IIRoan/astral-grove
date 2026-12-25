@@ -41,6 +41,7 @@ type DeckListQuery = {
   isLoading: boolean;
   isFetching?: boolean;
   isError: boolean;
+  isLoadingError: boolean;
   refetch: () => void;
 };
 
@@ -99,6 +100,7 @@ export function DecksListScreen({
     isLoading,
     isFetching = false,
     isError,
+    isLoadingError,
     refetch,
   } = decksQuery;
   const [importOpen, setImportOpen] = useState(false);
@@ -152,11 +154,13 @@ export function DecksListScreen({
         <DecksListLoadingFooter
           isFetchingNextPage={Boolean(infiniteScroll?.isFetchingNextPage)}
           showRefreshing={showRefreshing}
+          failed={isError}
+          onRetry={() => refetch()}
         />
         <ListSpacer height={8} />
       </>
     ),
-    [infiniteScroll?.isFetchingNextPage, showRefreshing]
+    [infiniteScroll?.isFetchingNextPage, isError, refetch, showRefreshing]
   );
 
   const renderDeckItem = useCallback<ListRenderItem<DeckState>>(
@@ -306,7 +310,7 @@ export function DecksListScreen({
                 layout={owned ? layout : 'list'}
                 decks={visibleDecks}
                 query={query}
-                queryStatus={{ isLoading, isFetching, isError }}
+                queryStatus={{ isLoading, isLoadingError }}
                 emptyActions={{ showCreate, showImport }}
                 refetch={refetch}
                 emptyTitle={listEmptyTitle}

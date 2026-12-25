@@ -35,7 +35,7 @@ afterAll(() => {
   else Reflect.deleteProperty(globalThis, 'document');
 });
 
-const { authedFetch, authedFetchText, RemoteApiError } =
+const { authedFetch, authedFetchText, RemoteApiError, setUnauthorizedHandler } =
   await import('@/src/api/authedClient');
 
 describe('authedFetch', () => {
@@ -94,4 +94,25 @@ test('browser requests use browser cookies and retain compatibility with existin
     expect(init?.credentials).toBe('include');
   }
   expect(getAuthCookieHeader).not.toHaveBeenCalled();
+});
+
+test('reports a session the server no longer accepts, and no other failure', async () => {
+  const unauthorized = mock();
+  setUnauthorizedHandler(unauthorized);
+  for (const status of [403, 404, 422]) {
+    globalThis.fetch = mock(async () => new Response('', { status })) as typeof fetch;
+    await authedFetch('/api/v1/collection').catch(() => undefined);
+  }
+  globalThis.fetch = mock(async () => {
+    throw new TypeError('Failed to fetch');
+  }) as unknown as typeof fetch;
+  await authedFetch('/api/v1/collection', { method: 'POST' }).catch(() => undefined);
+  expect(unauthorized).not.toHaveBeenCalled();
+
+  globalThis.fetch = mock(
+    async () => new Response('', { status: 401 })
+  ) as typeof fetch;
+  await authedFetch('/api/v1/collection').catch(() => undefined);
+  await authedFetchText('/api/v1/collection/export').catch(() => undefined);
+  expect(unauthorized).toHaveBeenCalledTimes(2);
 });

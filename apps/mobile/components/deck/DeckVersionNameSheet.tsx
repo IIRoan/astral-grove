@@ -16,21 +16,31 @@ import { Text } from '@/components/ui/text';
 import { hapticPress } from '@/utils/haptics';
 
 interface DeckVersionNameSheetProps {
+  /** Unique per sheet: two sheets with one portal name replace each other. */
+  portalName: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description: string;
   confirmLabel: string;
+  fieldLabel: string;
+  placeholder: string;
+  maxLength?: number;
   initialName?: string;
   onConfirm: (name: string) => void | Promise<void>;
 }
 
+/** Asks for the name of a deck or of a deck version. */
 export function DeckVersionNameSheet({
+  portalName,
   open,
   onOpenChange,
   title,
   description,
   confirmLabel,
+  fieldLabel,
+  placeholder,
+  maxLength,
   initialName = '',
   onConfirm,
 }: DeckVersionNameSheetProps) {
@@ -46,7 +56,8 @@ export function DeckVersionNameSheet({
   }, [busy, onOpenChange]);
 
   const trimmed = name.trim();
-  const canSubmit = trimmed.length > 0 && trimmed.length <= 60 && !busy;
+  const canSubmit =
+    trimmed.length > 0 && trimmed.length <= (maxLength ?? Infinity) && !busy;
 
   const handleConfirm = useCallback(async () => {
     if (!canSubmit) return;
@@ -66,7 +77,7 @@ export function DeckVersionNameSheet({
       onOpenChange={(next) => (!next ? close() : onOpenChange(next))}
       dismissible={!busy}
     >
-      <AppSheetPortal name="deck-version-name">
+      <AppSheetPortal name={portalName}>
         <AppSheetOverlay />
         <AppSheetContent>
           <AppSheetHeader>
@@ -77,13 +88,14 @@ export function DeckVersionNameSheet({
               {description}
             </Text>
             <View className="gap-2">
-              <Text className="text-sm font-normal text-foreground">Version name</Text>
+              <Text className="text-sm font-normal text-foreground">{fieldLabel}</Text>
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="Post-ban"
+                accessibilityLabel={fieldLabel}
+                placeholder={placeholder}
                 autoFocus
-                maxLength={60}
+                maxLength={maxLength}
                 disabled={busy}
                 onSubmitEditing={() => void handleConfirm()}
               />
