@@ -77,10 +77,17 @@ const SECTION_BY_HEADER: Record<string, ParsedLine['section']> = {
   rune: 'runes',
   runes: 'runes',
   sideboard: 'sideboard',
+  main: 'mainDeck',
+  chosenchampion: 'champion',
+  battlefielddeck: 'battlefields',
+  runedeck: 'runes',
+  side: 'sideboard',
+  sidedeck: 'sideboard',
+  maybeboard: 'unknown',
+  tokens: 'unknown',
   units: null,
   spells: null,
   gear: null,
-  maybeboard: 'unknown',
 };
 
 type ParsedLine = {
@@ -97,23 +104,27 @@ function parseDeckList(text: string): ParsedLine[] {
 
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
-    // "Main Deck:", "// Sideboard (8)", "Runes - 12 cards"
+    // "Main Deck:", "// Sideboard (8)", "Runes - 12 cards", "Side: 8"
     const label = line
       .replace(/^\/\/\s*/, '')
-      .replace(/\s*(?:\(\d+\)|-\s*\d+\s*cards?)?\s*:?$/i, '');
+      .replace(/[\s:(-]+\d+(?:\s*cards?)?\)?\s*:?$/i, '')
+      .replace(/\s*:$/, '');
     const known = SECTION_BY_HEADER[label.replace(/\s+/g, '').toLowerCase()];
-    if (known !== undefined) {
+    if (known) {
       section = known;
       continue;
     }
-    if (!line || line.startsWith('//')) continue;
-    if (/^[A-Za-z ]+:$/.test(line)) {
-      section = null;
+    if (known === null || (line.endsWith(':') && /^[A-Za-z ]+$/.test(label))) {
+      // Card types split up the section they are in; only the deck itself is sorted by type.
+      if (section !== 'sideboard' && section !== 'unknown') section = null;
       continue;
     }
+    if (!line || line.startsWith('//')) continue;
 
     // "3 Name", "3x Name", "Name", each with an optional "(SET-123)".
-    const match = line.match(/^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\([A-Za-z0-9*-]+\))?$/i);
+    const match = line.match(
+      /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\((?=[^)]*[A-Za-z])[A-Za-z0-9*-]+\))?$/i
+    );
     if (!match?.[2]) continue;
     parsed.push({
       text: line,
@@ -161,9 +172,10 @@ export async function importDeckList(
     }
 
     const byType = sectionForCardType(card);
-    // Any card fits the main deck or sideboard; elsewhere a wrong type means a header we did not recognise.
+    // Any card fits the sideboard, and extra champions the main deck; otherwise a wrong type means a header we did not recognise.
     const section =
-      line.section === 'mainDeck' || line.section === 'sideboard'
+      line.section === 'sideboard' ||
+      (line.section === 'mainDeck' && byType === 'champion')
         ? line.section
         : byType;
     if (section === 'champion') {

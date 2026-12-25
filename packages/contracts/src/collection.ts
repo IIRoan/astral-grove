@@ -162,9 +162,11 @@ export const WishlistItemResponse = z.object({
 export const CollectionImportMode = z.enum(['set', 'add']);
 export type CollectionImportMode = z.infer<typeof CollectionImportMode>;
 
+export const COLLECTION_IMPORT_MAX_QUANTITY = 1_000_000;
+
 export const CollectionImportItemInput = z.object({
   variantNumber: z.string().min(1),
-  quantity: z.number().int().positive().max(1_000_000),
+  quantity: z.number().int().positive().max(COLLECTION_IMPORT_MAX_QUANTITY),
   condition: CardCondition.default('near_mint'),
   language: z.string().max(16).default('en'),
   isFoil: z.boolean().optional(),

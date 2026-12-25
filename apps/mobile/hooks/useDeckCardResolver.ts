@@ -49,17 +49,25 @@ export async function resolveDeckCardByVariant(
   if (cached) return cached;
 
   let resolvedCode = variantNumber;
-  let detail = await fetchCardDetail(variantNumber);
+  let failure: unknown;
+  let detail = await fetchCardDetail(variantNumber).catch((error: unknown) => {
+    failure = error;
+    return null;
+  });
   if (!detail) {
     // Deck codes can name a printing the catalog lacks (e.g. signature legend
     // `OGN-305s`); retry with the base code so the identity slots still fill.
+    // The API may also fail on such a code, because it asks Piltover Archive about it.
     const base = deckCodeCardBase(variantNumber);
     if (base !== variantNumber) {
       detail = await fetchCardDetail(base);
       resolvedCode = base;
     }
   }
-  if (!detail) return null;
+  if (!detail) {
+    if (failure) throw failure;
+    return null;
+  }
 
   const deckCard = deckCardFromDetail(detail, resolvedCode);
   cardResolveCache.set(deckCard.name, deckCard);

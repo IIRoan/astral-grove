@@ -1,9 +1,11 @@
 import { useFocusEffect } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import type { DeckState } from '@/lib/deck-types';
 import { deckQueryKeys } from '@/src/api/queryKeys';
+import { toast } from '@/components/ui/toast.api';
 import { useDeckLiveLegality } from '@/hooks/useBanDatesByVariant';
+import { useDeckSaveStatus } from '@/hooks/useDeckSaveStatus';
 import { setDeckDetailCache } from '@/lib/deck-state';
 import {
   flushRemoteDeckSave,
@@ -73,7 +75,7 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
       queueRemoteDeckSave(next);
       void flushRemoteDeckSave(next.id, next.versionId)
         .then((saved) => {
-          if (saved) applySavedDeck(queryClient, saved);
+          if (saved) applySavedDeck(queryClient, next, saved);
         })
         .catch(() => undefined);
     },
@@ -82,10 +84,18 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
 
   /** Send unsaved edits now; a deck nobody edited is never written back. */
   const flushSave = useCallback(async () => {
-    if (shared || !deckId) return;
-    const saved = await flushRemoteDeckSave(deckId).catch(() => null);
-    if (saved) applySavedDeck(queryClient, saved);
-  }, [deckId, queryClient, shared]);
+    if (!shared && deckId) await flushRemoteDeckSave(deckId).catch(() => null);
+  }, [deckId, shared]);
+
+  const { state: saveState } = useDeckSaveStatus(deckId, query.data?.versionId);
+  useEffect(() => {
+    if (saveState !== 'gone') return;
+    toast.error(
+      'This version was deleted on another device, so your last changes could not be saved.',
+      { id: 'deck-version-gone' }
+    );
+    void query.refetch();
+  }, [saveState, query.refetch]);
 
   return {
     deck: deckWithLegality ?? query.data ?? null,

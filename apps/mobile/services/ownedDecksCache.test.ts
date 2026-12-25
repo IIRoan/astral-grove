@@ -197,11 +197,15 @@ describe('unsaved deck edits', () => {
     const { client, server, key, edited, cachedName } = setup();
     client.setQueryData(key, edited);
     pendingSave = true;
-    applySavedDeck(client, server);
+    applySavedDeck(client, edited, server);
     expect(cachedName()).toBe('Edited');
 
     pendingSave = false;
-    applySavedDeck(client, server);
+    applySavedDeck(client, { ...edited, versionId: 'dver_b' }, server);
+    applySavedDeck(client, edited, { ...server, versionId: 'dver_b' });
+    expect(cachedName()).toBe('Edited');
+
+    applySavedDeck(client, edited, server);
     expect(cachedName()).toBe('Server');
   });
 });

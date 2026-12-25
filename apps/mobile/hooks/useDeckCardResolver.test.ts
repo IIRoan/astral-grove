@@ -6,7 +6,8 @@ const getCard = mock(async (variantNumber: string) => {
   if (variantNumber === 'OGN-305') {
     return { data: legendDetail };
   }
-  throw new ApiError(variantNumber === 'OGN-503' ? 503 : 404);
+  // The API fails on a code it can only look up at Piltover Archive while that site is down.
+  throw new ApiError(/503|b$/.test(variantNumber) ? 503 : 404);
 });
 
 class ApiError extends Error {
@@ -57,8 +58,13 @@ describe('resolveDeckCardByVariant', () => {
     expect(getCard).toHaveBeenCalledWith('OGN-305');
   });
 
+  test('falls back to the base card code when looking up the exact variant fails', async () => {
+    expect((await resolveDeckCardByVariant('OGN-305b'))?.variantNumber).toBe('OGN-305');
+  });
+
   test('a failed lookup rejects instead of looking like an unknown card', async () => {
     await expect(resolveDeckCardByVariant('OGN-503')).rejects.toThrow('503');
+    await expect(resolveDeckCardByVariant('ZZZ-999b')).rejects.toThrow('503');
   });
 
   test('returns null when neither the variant nor the base resolve', async () => {

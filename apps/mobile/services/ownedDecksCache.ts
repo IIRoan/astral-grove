@@ -33,14 +33,18 @@ export async function fetchDeckDetail(
 }
 
 /** Take over the server's copy after a save, unless a newer edit is still on its way. */
-export function applySavedDeck(queryClient: QueryClient, saved: DeckState): void {
+export function applySavedDeck(
+  queryClient: QueryClient,
+  sent: DeckState,
+  saved: DeckState
+): void {
   if (hasPendingDeckSave(saved.id)) return;
   const current = queryClient.getQueryData<DeckState | null>(
     deckQueryKeys.detail(saved.id)
   );
-  if (current?.versionId && saved.versionId && current.versionId !== saved.versionId) {
-    return;
-  }
+  // The server answers with its active version, which may not be the one sent or on screen.
+  const versions = [sent, saved, current].flatMap((deck) => deck?.versionId ?? []);
+  if (new Set(versions).size > 1) return;
   setDeckDetailCache(queryClient, saved);
 }
 

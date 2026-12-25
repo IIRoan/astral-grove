@@ -103,9 +103,8 @@ pub async fn activity(state: &AppState, collection: &str, input: &Value) -> Resu
             " AND (e.created_at,e.id)<({at}::timestamptz,{id}::uuid)"
         ));
     }
-    // Events count one stack; the app shows copies per printing and finish, so work back from today's total.
-    let total_after = "CASE WHEN e.is_foil IS NOT NULL THEN (SELECT coalesce(sum(i.quantity),0) FROM collection_items i WHERE i.collection_id=e.collection_id AND i.variant_number=e.variant_number AND i.is_foil=e.is_foil)-(SELECT coalesce(sum(l.quantity_delta),0) FROM collection_audit_events l WHERE l.collection_id=e.collection_id AND l.variant_number=e.variant_number AND l.is_foil=e.is_foil AND (l.created_at,l.id)>(e.created_at,e.id)) ELSE e.quantity_after END";
-    let mut rows=db::rows(&state.db,&format!("SELECT {FIELDS},({total_after})::bigint AS \"totalAfter\",to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor FROM collection_audit_events e LEFT JOIN \"user\" u ON u.id=e.actor_user_id AND (e.collection_id IS NULL OR EXISTS(SELECT 1 FROM collection_members m WHERE m.collection_id=e.collection_id AND m.user_id=e.actor_user_id)) WHERE {filter} ORDER BY e.created_at DESC,e.id DESC LIMIT {}",limit+1),sql.values).await?;
+    // Events count one stack; the app shows copies per printing and finish, which newer events also record.
+    let mut rows=db::rows(&state.db,&format!("SELECT {FIELDS},coalesce((e.metadata->>'totalAfter')::bigint,e.quantity_after) AS \"totalAfter\",to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor FROM collection_audit_events e LEFT JOIN \"user\" u ON u.id=e.actor_user_id AND (e.collection_id IS NULL OR EXISTS(SELECT 1 FROM collection_members m WHERE m.collection_id=e.collection_id AND m.user_id=e.actor_user_id)) WHERE {filter} ORDER BY e.created_at DESC,e.id DESC LIMIT {}",limit+1),sql.values).await?;
     let more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
     let cursor = if more {

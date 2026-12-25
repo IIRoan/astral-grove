@@ -183,7 +183,8 @@ pub async fn mutate_in<C: ConnectionTrait>(
             item = db::rows(tx,&format!("{ITEM_SELECT} WHERE i.collection_id=$1::uuid AND i.variant_number=$2 AND i.condition=$3 AND i.language=$4 AND i.is_foil=$5"),keys).await?.into_iter().next().unwrap_or(Value::Null);
         }
         if before != after {
-            db::execute(tx,"INSERT INTO collection_audit_events(collection_id,actor_user_id,action,variant_number,condition,language,is_foil,quantity_before,quantity_after,quantity_delta) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10)",vec![collection_id.into(),user_id.into(),(if action=="upsert"&&after==0 {"delete"}else{action}).into(),variant.into(),condition.into(),language.into(),foil.into(),before.into(),after.into(),(after-before).into()]).await?;
+            // now() is when the transaction began, which can be before a change that held the lock first.
+            db::execute(tx,"INSERT INTO collection_audit_events(collection_id,actor_user_id,action,variant_number,condition,language,is_foil,quantity_before,quantity_after,quantity_delta,created_at,metadata) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp(),jsonb_build_object('totalAfter',(SELECT coalesce(sum(quantity),0) FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$4 AND is_foil=$7)))",vec![collection_id.into(),user_id.into(),(if action=="upsert"&&after==0 {"delete"}else{action}).into(),variant.into(),condition.into(),language.into(),foil.into(),before.into(),after.into(),(after-before).into()]).await?;
         }
     }
     Ok(item)

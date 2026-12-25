@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   COLLECTION_CSV_HEADERS,
+  aggregateImportItems,
   csvRowToImportItem,
   parseCollectionCsv,
   type CollectionCsvRow,
@@ -42,4 +43,20 @@ describe('csvRowToImportItem', () => {
     const { rows } = parseCollectionCsv(`${header}\n${cells.join(',')}`);
     expect(rows[0]?.Notes).toBe('ab');
   });
+});
+
+test('merges repeated rows without exceeding what one batch may hold', () => {
+  const item = (variantNumber: string, quantity: number) => ({
+    variantNumber,
+    quantity,
+    condition: 'near_mint' as const,
+    language: 'en',
+  });
+  const merged = aggregateImportItems([
+    item('OGN-001', 2),
+    item('ogn-001', 3),
+    item('OGN-002', 600_000),
+    item('OGN-002', 600_000),
+  ]);
+  expect(merged.map((entry) => entry.quantity)).toEqual([5, 1_000_000]);
 });

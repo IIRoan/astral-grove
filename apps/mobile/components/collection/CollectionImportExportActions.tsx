@@ -162,11 +162,12 @@ export function CollectionImportExportStatus({
 }) {
   const { importCsv, exportCsv, importProgress } = transfer;
 
-  const importResult = importCsv.data;
+  // Only the latest action, so an old error never sits next to a new result.
+  const exportedLast = exportCsv.submittedAt > importCsv.submittedAt;
+  const importResult = exportedLast ? undefined : importCsv.data;
+  const lastError = (exportedLast ? exportCsv : importCsv).error?.message;
   // Closing the file picker is not a failure.
-  const transferError = [importCsv.error, exportCsv.error].find(
-    (error) => error && error.message !== 'Import cancelled'
-  )?.message;
+  const transferError = lastError === 'Import cancelled' ? undefined : lastError;
 
   const progressPercent =
     importProgress && importProgress.total > 0

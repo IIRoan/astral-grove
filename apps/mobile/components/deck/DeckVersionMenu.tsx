@@ -77,14 +77,15 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
 
   const closeMenu = useCallback(() => setOpen(false), []);
 
-  const flushActive = useCallback(async (): Promise<boolean> => {
+  // Every version: one left with "Switch anyway" can still have unsent edits when it is opened again.
+  const flushEdits = useCallback(async (): Promise<boolean> => {
     try {
-      await flushRemoteDeckSave(deck.id, deck.versionId);
+      await flushRemoteDeckSave(deck.id);
       return true;
     } catch {
       return false;
     }
-  }, [deck.id, deck.versionId]);
+  }, [deck.id]);
 
   const switchTo = useCallback(
     async (versionId: string, skipFlush = false) => {
@@ -92,7 +93,7 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
         closeMenu();
         return;
       }
-      if (!skipFlush && !(await flushActive())) {
+      if (!skipFlush && !(await flushEdits())) {
         closeMenu();
         setPendingSwitchId(versionId);
         return;
@@ -100,23 +101,23 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
       closeMenu();
       await activateVersion.mutateAsync({ deckId: deck.id, versionId });
     },
-    [activateVersion, closeMenu, deck.id, deck.versionId, flushActive]
+    [activateVersion, closeMenu, deck.id, deck.versionId, flushEdits]
   );
 
   const createNamedVersion = useCallback(
     async (name: string, skipFlush = false) => {
-      if (!skipFlush && !(await flushActive())) {
+      if (!skipFlush && !(await flushEdits())) {
         setPendingCreateName(name);
         return;
       }
       await createVersion.mutateAsync({ deckId: deck.id, name });
     },
-    [createVersion, deck.id, flushActive]
+    [createVersion, deck.id, flushEdits]
   );
 
   const retrySave = useCallback(() => {
-    void flushRemoteDeckSave(deck.id, deck.versionId).catch(() => undefined);
-  }, [deck.id, deck.versionId]);
+    void flushRemoteDeckSave(deck.id).catch(() => undefined);
+  }, [deck.id]);
 
   const openCreate = useCallback(() => {
     closeMenu();

@@ -216,14 +216,68 @@ describe('deck-io', () => {
     expect(deck.mainDeck.get('Defy')?.count).toBe(2);
   });
 
-  test.each(['// Sideboard', '// Sideboard (2)', 'Sideboard - 2 cards'])(
-    'keeps the sideboard apart below %j',
+  test.each([
+    '// Sideboard',
+    '// Sideboard (2)',
+    '// Sideboard (2 cards)',
+    'Sideboard: 2',
+    'Sideboard - 2 cards',
+    'Side Deck:',
+    'Side:',
+    'Sideboard:\nSpells:',
+    'Sideboard\nSpells (2)',
+    'Sideboard:\nTricks:',
+  ])('keeps the sideboard apart below %j', async (header) => {
+    const { deck, unresolved } = await importDeckList(
+      `3 En Garde\n${header}\n2 Defy`,
+      resolve
+    );
+    expect(deck.sideboard.get('Defy')?.count).toBe(2);
+    expect(deck.mainDeck.has('Defy')).toBe(false);
+    expect(unresolved).toEqual([]);
+  });
+
+  test.each(['Maybeboard:\nSpells:', 'Tokens:'])(
+    'leaves cards below %j out of the deck and reports them',
     async (header) => {
-      const { deck } = await importDeckList(`3 En Garde\n${header}\n2 Defy`, resolve);
-      expect(deck.sideboard.get('Defy')?.count).toBe(2);
-      expect(deck.mainDeck.has('Defy')).toBe(false);
+      const { deck, unresolved } = await importDeckList(
+        `3 En Garde\n${header}\n2 Defy`,
+        resolve
+      );
+      expect(deck.mainDeck.size).toBe(1);
+      expect(unresolved).toEqual(['2 Defy']);
     }
   );
+
+  test.each(['Rune Deck', 'Energy Cards'])(
+    'sorts runes out of the main deck below %j',
+    async (header) => {
+      const { deck } = await importDeckList(
+        `Main Deck\n3 En Garde\n${header}\n12 Calm Rune`,
+        mockResolver({
+          'En Garde': unit('En Garde'),
+          'Calm Rune': { ...unit('Calm Rune'), type: 'Rune' },
+        })
+      );
+      expect(deck.runes.get('Calm Rune')?.count).toBe(12);
+      expect(deck.mainDeck.size).toBe(1);
+    }
+  );
+
+  test('reports a battlefield that does not fit and a count it cannot read', async () => {
+    const battlefields = ['Altar', 'Bandle Tree', 'Hallowed Tomb', 'Void Gate'];
+    const { deck, unresolved } = await importDeckList(
+      `Battlefields:\n${battlefields.join('\n')}\nMain Deck:\nDefy (3)`,
+      mockResolver({
+        Defy: unit('Defy'),
+        ...Object.fromEntries(
+          battlefields.map((name) => [name, { ...unit(name), type: 'Battlefield' }])
+        ),
+      })
+    );
+    expect(deck.battlefields.size).toBe(3);
+    expect(unresolved).toEqual(['Void Gate', 'Defy (3)']);
+  });
 
   test('a listed champion keeps its slot and every copy is counted', async () => {
     const champion = (name: string) => ({ ...unit(name), super: 'Champion' });

@@ -4,7 +4,7 @@ import {
   CollectionImportResponse,
   CollectionListResponse,
 } from '@riftbound/contracts';
-import { createHarness, json } from './support';
+import { createHarness, json, password } from './support';
 
 setDefaultTimeout(60000);
 const harness = createHarness();
@@ -223,7 +223,7 @@ test.each([
   }
 );
 
-test('removals drain near mint English first and a named stack stays separate', async () => {
+test('removals drain ungraded near mint English first and a named stack stays separate', async () => {
   const { cookie } = await harness.signup(app, 'drain-stacks');
   await ownStacks(cookie, [
     { condition: 'near_mint', isFoil: false, quantity: 1 },
@@ -246,6 +246,11 @@ test('removals drain near mint English first and a named stack stays separate', 
   expect(await quantities()).toEqual({ mint: 1, near_mint: 1 });
   await write(cookie, 'DELETE', '?isFoil=false');
   expect(await quantities()).toEqual({});
+
+  await write(cookie, 'PUT', '', { quantity: 2, isFoil: false, isGraded: true });
+  await write(cookie, 'PUT', '', { quantity: 3, isFoil: false, condition: 'mint' });
+  await write(cookie, 'POST', '/remove', { delta: 4, isFoil: false });
+  expect(await quantities()).toEqual({ near_mint: 1 });
 });
 
 test('changing a quantity keeps the details it does not mention', async () => {
@@ -286,6 +291,17 @@ test('details without a named stack only touch the near mint English one', async
   });
 });
 
+async function recentActivity(cookie: string, limit = 50) {
+  const response = await app.fetch(
+    '/api/v1/collection/activity-history',
+    json({ variantNumbers: ['OGN-001'], limit }, cookie)
+  );
+  const { data } = (await response.json()) as {
+    data: { quantityDelta: number; quantityAfter: number }[];
+  };
+  return data.map((event) => [event.quantityDelta, event.quantityAfter] as const);
+}
+
 test('recent activity reports the copies left across all stacks', async () => {
   const { cookie } = await harness.signup(app, 'activity-total');
   await ownStacks(cookie, [
@@ -293,18 +309,44 @@ test('recent activity reports the copies left across all stacks', async () => {
     { condition: 'mint', isFoil: false, quantity: 3 },
     { condition: 'mint', isFoil: true, quantity: 5 },
   ]);
-  await write(cookie, 'POST', '/remove', { delta: 1, isFoil: false });
+  await write(cookie, 'POST', '/remove', { delta: 2, isFoil: false });
   await write(cookie, 'POST', '/add', { delta: 2, isFoil: false });
-  const response = await app.fetch(
-    '/api/v1/collection/activity-history',
-    json({ variantNumbers: ['OGN-001'], limit: 2 }, cookie)
-  );
-  const { data } = (await response.json()) as {
-    data: { quantityDelta: number; quantityAfter: number }[];
-  };
-  expect(data.map((event) => [event.quantityDelta, event.quantityAfter])).toEqual([
-    [2, 5],
+  expect(await recentActivity(cookie, 3)).toEqual([
+    [2, 4],
+    [-1, 2],
     [-1, 3],
+  ]);
+});
+
+test('recent activity keeps its totals after a merge and after the partner leaves', async () => {
+  const owner = await harness.signup(app, 'activity-owner');
+  const member = await harness.signup(app, 'activity-member');
+  await ownStacks(owner.cookie, [{ isFoil: false, quantity: 3 }]);
+  await ownStacks(member.cookie, [{ condition: 'mint', isFoil: false, quantity: 2 }]);
+  const invitation = (await (
+    await app.fetch('/api/v1/collection/share/invite', json({}, owner.cookie))
+  ).json()) as { data: { token: string } };
+  const joined = await app.fetch(
+    `/api/v1/collection/share/invite/${invitation.data.token}/accept`,
+    json({ mode: 'merge' }, member.cookie)
+  );
+  expect(joined.status).toBe(200);
+  await write(member.cookie, 'POST', '/remove', { delta: 1, isFoil: false });
+  await write(owner.cookie, 'POST', '/add', { delta: 1, isFoil: false });
+  expect(await recentActivity(owner.cookie)).toEqual([
+    [1, 5],
+    [-1, 4],
+    [2, 5],
+    [3, 3],
+  ]);
+  const left = await app.fetch(
+    '/api/auth/delete-user',
+    json({ password }, member.cookie)
+  );
+  expect(left.status).toBe(200);
+  expect(await recentActivity(owner.cookie)).toEqual([
+    [1, 5],
+    [3, 3],
   ]);
 });
 

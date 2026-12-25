@@ -92,7 +92,8 @@ export async function deleteDeck(id: string): Promise<void> {
   await remoteDeleteDeck(id);
 }
 
-export type DeckSaveState = 'idle' | 'saving' | 'saved' | 'error';
+/** 'gone': the version was deleted on another device, so its last edits could not be saved. */
+export type DeckSaveState = 'idle' | 'saving' | 'saved' | 'error' | 'gone';
 
 export type DeckSaveStatus = {
   state: DeckSaveState;
@@ -188,7 +189,11 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
   if (existing) {
     // Edits made during a save still need sending, even when that save fails.
     const saved = await existing.catch(() => null);
-    return pendingRemoteDecks.has(key) ? flushSaveKey(key) : saved;
+    // Another caller may already be sending them again; its result is ours too.
+    return (
+      inFlightSaves.get(key) ??
+      (pendingRemoteDecks.has(key) ? flushSaveKey(key) : saved)
+    );
   }
 
   const pending = pendingRemoteDecks.get(key);
@@ -225,9 +230,10 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
       if (isRemoteDeckGoneError(error)) {
         // Deleted on another device: retrying can never succeed and would block loading what is left.
         pendingRemoteDecks.delete(key);
-      } else if (!pendingRemoteDecks.has(key)) {
-        queueRemoteDeckSave(current);
+        setSaveStatus(key, { state: 'gone', updatedAt: Date.now() });
+        return null;
       }
+      if (!pendingRemoteDecks.has(key)) queueRemoteDeckSave(current);
       setSaveStatus(key, { state: 'error', updatedAt: Date.now() });
       throw error;
     })
