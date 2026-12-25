@@ -792,7 +792,7 @@ test('a batch that fails part-way still notifies live clients of committed items
         {
           items: [
             { variantNumber: 'OGN-001', quantity: 2 },
-            { variantNumber: 'ZZZ-MISSING' },
+            { variantNumber: 'ZZZ-MISSING', quantity: 1 },
           ],
         },
         user.cookie

@@ -65,7 +65,10 @@ export function exportPiltoverArchive(deck: DeckState): string {
   return sections.join('\n\n');
 }
 
-const SECTION_BY_HEADER: Record<string, DeckSectionKey> = {
+/** The card search rejects longer names. */
+const MAX_CARD_NAME_LENGTH = 200;
+
+const SECTION_BY_HEADER: Record<string, ParsedLine['section']> = {
   legend: 'legend',
   champion: 'champion',
   maindeck: 'mainDeck',
@@ -74,13 +77,17 @@ const SECTION_BY_HEADER: Record<string, DeckSectionKey> = {
   rune: 'runes',
   runes: 'runes',
   sideboard: 'sideboard',
+  units: null,
+  spells: null,
+  gear: null,
+  maybeboard: 'unknown',
 };
 
 type ParsedLine = {
   text: string;
   count: number;
   name: string;
-  /** Null places the card by its type; 'unknown' is a section the deck does not have. */
+  /** Null places the card by its type; 'unknown' cards are not part of the deck. */
   section: DeckSectionKey | 'unknown' | null;
 };
 
@@ -90,16 +97,18 @@ function parseDeckList(text: string): ParsedLine[] {
 
   for (const rawLine of text.split('\n')) {
     const line = rawLine.trim();
-    const label = line.replace(/^\/\/\s*/, '');
-    const known =
-      SECTION_BY_HEADER[label.replace(/:$/, '').replace(/\s+/g, '').toLowerCase()];
-    if (known) {
+    // "Main Deck:", "// Sideboard (8)", "Runes - 12 cards"
+    const label = line
+      .replace(/^\/\/\s*/, '')
+      .replace(/\s*(?:\(\d+\)|-\s*\d+\s*cards?)?\s*:?$/i, '');
+    const known = SECTION_BY_HEADER[label.replace(/\s+/g, '').toLowerCase()];
+    if (known !== undefined) {
       section = known;
       continue;
     }
     if (!line || line.startsWith('//')) continue;
     if (/^[A-Za-z ]+:$/.test(line)) {
-      section = 'unknown';
+      section = null;
       continue;
     }
 
@@ -125,9 +134,16 @@ export async function importDeckList(
   const unresolved: string[] = [];
   const lines = parseDeckList(text);
 
+  const hasChampionHeader = lines.some((line) => line.section === 'champion');
+
   const uniqueNames = [
     ...new Set(
-      lines.filter((line) => line.section !== 'unknown').map((line) => line.name)
+      lines
+        .filter(
+          (line) =>
+            line.section !== 'unknown' && line.name.length <= MAX_CARD_NAME_LENGTH
+        )
+        .map((line) => line.name)
     ),
   ];
   const resolvedCards = await mapPool(uniqueNames, 6, (name) =>
@@ -144,16 +160,25 @@ export async function importDeckList(
       continue;
     }
 
-    const section = line.section ?? sectionForCardType(card);
-    if (section === 'champion' && line.section === null) {
+    const byType = sectionForCardType(card);
+    // Any card fits the main deck or sideboard; elsewhere a wrong type means a header we did not recognise.
+    const section =
+      line.section === 'mainDeck' || line.section === 'sideboard'
+        ? line.section
+        : byType;
+    if (section === 'champion') {
       // First copy fills the champion slot; extra copies live in the main deck (as deck codes do).
-      const extra = deck.champion ? line.count : line.count - 1;
-      if (!deck.champion) deck = { ...deck, champion: card };
+      const fillsSlot =
+        !deck.champion && (line.section === 'champion' || !hasChampionHeader);
+      if (fillsSlot) deck = { ...deck, champion: card };
+      const extra = fillsSlot ? line.count - 1 : line.count;
       if (extra > 0)
         deck = addCardToDeck(deck, card, { section: 'mainDeck', count: extra });
-    } else {
-      deck = addCardToDeck(deck, card, { section, count: line.count });
+      continue;
     }
+    const next = addCardToDeck(deck, card, { section, count: line.count });
+    if (next === deck) unresolved.push(line.text);
+    deck = next;
   }
 
   return { deck, unresolved };

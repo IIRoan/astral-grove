@@ -5,7 +5,12 @@ import {
   persistOwnedDecks,
   readPersistedOwnedDecks,
 } from '@/services/deckCacheService';
-import { getDeck, hasPendingDeckSave, listDecks } from '@/services/deckService';
+import {
+  flushRemoteDeckSave,
+  getDeck,
+  hasPendingDeckSave,
+  listDecks,
+} from '@/services/deckService';
 import { deckQueryKeys } from '@/src/api/queryKeys';
 
 /** Load a deck without replacing edits made while the request was running. */
@@ -15,12 +20,16 @@ export async function fetchDeckDetail(
 ): Promise<DeckState | null> {
   const cached = () =>
     queryClient.getQueryData<DeckState | null>(deckQueryKeys.detail(deckId));
+  // Send unsaved edits first: a save finishing during the load would leave no trace of them.
+  await flushRemoteDeckSave(deckId).catch(() => null);
   const before = cached();
   const loaded = await getDeck(deckId);
   const current = cached();
-  return current && (current !== before || hasPendingDeckSave(deckId))
-    ? current
-    : loaded;
+  if (!current || (current === before && !hasPendingDeckSave(deckId))) return loaded;
+  // A copy taken from the deck list has no versions.
+  return !current.versions && loaded?.versions
+    ? { ...current, versions: loaded.versions }
+    : current;
 }
 
 /** Take over the server's copy after a save, unless a newer edit is still on its way. */
@@ -37,7 +46,6 @@ export function applySavedDeck(queryClient: QueryClient, saved: DeckState): void
 
 function seedDeckDetailCaches(queryClient: QueryClient, decks: DeckState[]): void {
   for (const deck of decks) {
-    if (hasPendingDeckSave(deck.id)) continue;
     const current = queryClient.getQueryData<DeckState | null>(
       deckQueryKeys.detail(deck.id)
     );

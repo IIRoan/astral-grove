@@ -35,14 +35,11 @@ mock.module('@/services/remoteDeckService', () => ({
     } as DeckListItem;
   },
   isRemoteDeckReadOnlyError: () => false,
+  isRemoteDeckGoneError: (error: Error) => error.message === 'gone',
 }));
 
-const {
-  flushEditorDeckSave,
-  flushRemoteDeckSave,
-  hasPendingDeckSave,
-  queueRemoteDeckSave,
-} = await import('./deckService');
+const { flushRemoteDeckSave, hasPendingDeckSave, queueRemoteDeckSave } =
+  await import('./deckService');
 
 describe('version-scoped deck save queue', () => {
   test('flushes sibling versions to distinct PUT paths', async () => {
@@ -58,13 +55,6 @@ describe('version-scoped deck save queue', () => {
     await flushRemoteDeckSave(base.id, 'dver_b');
 
     expect(upsertCalls).toEqual([`${base.id}:dver_a`, `${base.id}:dver_b`]);
-  });
-
-  test('flushEditorDeckSave queues the current list before creating a branch', async () => {
-    upsertCalls.length = 0;
-    const deck = { ...createEmptyDeck('Branch'), versionId: 'dver_a', updatedAt: 5 };
-    await flushEditorDeckSave(deck);
-    expect(upsertCalls).toEqual([`${deck.id}:dver_a`]);
   });
 });
 
@@ -115,5 +105,17 @@ describe('edits made while a save is running', () => {
     onSave = async () => undefined;
     await flush();
     expect(savedNames).toEqual(['first']);
+  });
+
+  test('a version deleted elsewhere is given up without blocking the other versions', async () => {
+    const { base, edit } = setup();
+    onSave = async (name) => {
+      if (name === 'deleted') throw new Error('gone');
+    };
+    edit('deleted');
+    queueRemoteDeckSave({ ...base, versionId: 'dver_b', name: 'other' });
+    await expect(flushRemoteDeckSave(base.id)).rejects.toThrow('gone');
+    expect(savedNames).toEqual(['other']);
+    expect(hasPendingDeckSave(base.id)).toBe(false);
   });
 });

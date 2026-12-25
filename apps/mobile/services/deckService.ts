@@ -17,6 +17,7 @@ import {
   remoteImportDeck,
   remoteUpsertDeck,
   remoteUpsertDeckVersion,
+  isRemoteDeckGoneError,
   isRemoteDeckReadOnlyError,
 } from '@/services/remoteDeckService';
 
@@ -221,7 +222,12 @@ async function flushSaveKey(key: string): Promise<DeckState | null> {
         return null;
       }
       logActionFailure('decks.save', error, { deckId: pending.id, key });
-      if (!pendingRemoteDecks.has(key)) queueRemoteDeckSave(current);
+      if (isRemoteDeckGoneError(error)) {
+        // Deleted on another device: retrying can never succeed and would block loading what is left.
+        pendingRemoteDecks.delete(key);
+      } else if (!pendingRemoteDecks.has(key)) {
+        queueRemoteDeckSave(current);
+      }
       setSaveStatus(key, { state: 'error', updatedAt: Date.now() });
       throw error;
     })
@@ -239,15 +245,11 @@ export async function flushRemoteDeckSave(
   versionId?: string
 ): Promise<DeckState | null> {
   if (versionId) return flushSaveKey(deckVersionSaveKey(deckId, versionId));
+  const saves = await Promise.allSettled(saveKeysForDeck(deckId).map(flushSaveKey));
   let last: DeckState | null = null;
-  for (const key of saveKeysForDeck(deckId)) {
-    last = (await flushSaveKey(key)) ?? last;
+  for (const save of saves) {
+    if (save.status === 'rejected') throw save.reason;
+    last = save.value ?? last;
   }
   return last;
-}
-
-export async function flushEditorDeckSave(deck: DeckState): Promise<DeckState | null> {
-  if (deck.readOnly) return null;
-  queueRemoteDeckSave(deck);
-  return flushRemoteDeckSave(deck.id, deck.versionId);
 }

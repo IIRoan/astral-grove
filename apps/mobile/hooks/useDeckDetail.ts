@@ -8,7 +8,6 @@ import { setDeckDetailCache } from '@/lib/deck-state';
 import {
   flushRemoteDeckSave,
   getDeck,
-  hasPendingDeckSave,
   queueRemoteDeckSave,
   scheduleRemoteDeckSave,
 } from '@/services/deckService';
@@ -48,9 +47,9 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
 
   useFocusEffect(
     useCallback(() => {
-      if (!shared && (!deckId || hasPendingDeckSave(deckId))) return;
+      if (!deckId) return;
       void query.refetch({ cancelRefetch: false });
-    }, [deckId, shared, query.refetch])
+    }, [deckId, query.refetch])
   );
 
   const persist = useCallback(
@@ -93,7 +92,8 @@ export function useDeckDetail(deckId: string | undefined, shared = false) {
     error: query.error,
     isLoading: query.isLoading,
     /** False while showing a saved copy that the server has not confirmed yet. */
-    isConfirmed: query.isFetchedAfterMount && !query.isError,
+    isConfirmed:
+      query.isFetchedAfterMount && query.fetchStatus === 'idle' && !query.isError,
     isRefreshingLegality,
     persist,
     flushSave,

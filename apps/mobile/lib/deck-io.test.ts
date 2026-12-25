@@ -204,6 +204,49 @@ describe('deck-io', () => {
     expect(unresolved).toEqual([]);
   });
 
+  test.each([
+    'Legend\n1 Irelia, Blade Dancer (OGN-103)\nCreatures\n3 En Garde\nTricks\n2 Defy',
+    'Legend\n1 Irelia, Blade Dancer\nUnits\n3 En Garde\nSpells\n2 Defy',
+    'My Irelia deck:\n1 Irelia, Blade Dancer\nUnits:\n3 En Garde\n\nSpells:\n2 Defy',
+    'Legend (1)\n1 Irelia, Blade Dancer\nMain Deck (5):\n3 En Garde\n2 Defy',
+  ])('places cards by type below headers it does not know: %j', async (text) => {
+    const { deck } = await importDeckList(text, resolve);
+    expect(deck.legend?.name).toBe('Irelia - Blade Dancer');
+    expect(deck.mainDeck.get('En Garde')?.count).toBe(3);
+    expect(deck.mainDeck.get('Defy')?.count).toBe(2);
+  });
+
+  test.each(['// Sideboard', '// Sideboard (2)', 'Sideboard - 2 cards'])(
+    'keeps the sideboard apart below %j',
+    async (header) => {
+      const { deck } = await importDeckList(`3 En Garde\n${header}\n2 Defy`, resolve);
+      expect(deck.sideboard.get('Defy')?.count).toBe(2);
+      expect(deck.mainDeck.has('Defy')).toBe(false);
+    }
+  );
+
+  test('a listed champion keeps its slot and every copy is counted', async () => {
+    const champion = (name: string) => ({ ...unit(name), super: 'Champion' });
+    const { deck } = await importDeckList(
+      'Units:\n2 Yasuo\nChampion:\n3 Ahri',
+      mockResolver({ Yasuo: champion('Yasuo'), Ahri: champion('Ahri') })
+    );
+    expect(deck.champion?.name).toBe('Ahri');
+    expect(deck.mainDeck.get('Yasuo')?.count).toBe(2);
+    expect(deck.mainDeck.get('Ahri')?.count).toBe(2);
+  });
+
+  test('a line too long to be a card is reported without being looked up', async () => {
+    const note = 'word '.repeat(60).trim();
+    const lookup = async (name: string) => {
+      if (name.length > 200) throw new Error('400');
+      return resolve(name);
+    };
+    const { deck, unresolved } = await importDeckList(`${note}\n3 En Garde`, lookup);
+    expect(deck.mainDeck.get('En Garde')?.count).toBe(3);
+    expect(unresolved).toEqual([note]);
+  });
+
   test('reports every line it could not use', async () => {
     const { deck, unresolved } = await importDeckList(
       '2 Defy\nhttps://piltoverarchive.com/decks/abc\n// a comment\nMaybeboard:\n1 En Garde\n// Sideboard\n1 Defy',

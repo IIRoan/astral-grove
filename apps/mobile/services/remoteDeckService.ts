@@ -166,3 +166,7 @@ export async function remoteDeleteDeck(deckId: string): Promise<void> {
 export function isRemoteDeckReadOnlyError(error: unknown): boolean {
   return error instanceof RemoteApiError && error.status === 403;
 }
+
+export function isRemoteDeckGoneError(error: unknown): boolean {
+  return error instanceof RemoteApiError && error.status === 404;
+}

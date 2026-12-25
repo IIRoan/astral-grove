@@ -2022,7 +2022,7 @@
                   "acquiredPriceCents": {
                     "anyOf": [{ "type": "integer" }, { "type": "null" }]
                   },
-                  "quantity": { "type": "integer", "minimum": 0, "default": 1 },
+                  "quantity": { "type": "integer", "minimum": 0 },
                   "condition": {
                     "type": "string",
                     "enum": [
@@ -2057,7 +2057,7 @@
                     ]
                   }
                 },
-                "required": []
+                "required": ["quantity"]
               }
             }
           }
@@ -4337,7 +4337,7 @@
               "type": "object",
               "properties": {
                 "variantNumber": { "type": "string", "minLength": 1 },
-                "quantity": { "type": "integer", "minimum": 0, "default": 1 },
+                "quantity": { "type": "integer", "minimum": 0 },
                 "condition": {
                   "type": "string",
                   "enum": [
@@ -4685,7 +4685,11 @@
               "type": "object",
               "properties": {
                 "variantNumber": { "type": "string", "minLength": 1 },
-                "quantity": { "type": "integer", "exclusiveMinimum": 0 },
+                "quantity": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000
+                },
                 "condition": {
                   "type": "string",
                   "enum": [
@@ -5520,7 +5524,7 @@
         "type": "object",
         "properties": {
           "variantNumber": { "type": "string", "minLength": 1 },
-          "quantity": { "type": "integer", "minimum": 0, "default": 1 },
+          "quantity": { "type": "integer", "minimum": 0 },
           "condition": {
             "type": "string",
             "enum": [
@@ -10234,7 +10238,7 @@
               "type": "object",
               "properties": {
                 "variantNumber": { "type": "string", "minLength": 1 },
-                "quantity": { "type": "integer", "minimum": 0, "default": 1 },
+                "quantity": { "type": "integer", "minimum": 0 },
                 "condition": {
                   "type": "string",
                   "enum": [
@@ -10269,7 +10273,7 @@
                   "anyOf": [{ "type": "integer" }, { "type": "null" }]
                 }
               },
-              "required": ["variantNumber"]
+              "required": ["variantNumber", "quantity"]
             },
             "maxItems": 500
           }
@@ -10522,7 +10526,11 @@
               "type": "object",
               "properties": {
                 "variantNumber": { "type": "string", "minLength": 1 },
-                "quantity": { "type": "integer", "exclusiveMinimum": 0 },
+                "quantity": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000
+                },
                 "condition": {
                   "type": "string",
                   "enum": [
@@ -11318,7 +11326,7 @@
         "type": "object",
         "properties": {
           "variantNumber": { "type": "string", "minLength": 1 },
-          "quantity": { "type": "integer", "minimum": 0, "default": 1 },
+          "quantity": { "type": "integer", "minimum": 0 },
           "condition": {
             "type": "string",
             "enum": [
@@ -11348,7 +11356,7 @@
           },
           "acquiredPriceCents": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
         },
-        "required": ["variantNumber"]
+        "required": ["variantNumber", "quantity"]
       },
       "CollectionVariantNumbersRequest": {
         "type": "object",

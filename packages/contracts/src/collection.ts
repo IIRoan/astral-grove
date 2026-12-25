@@ -40,8 +40,11 @@ export type CollectionItem = z.infer<typeof CollectionItem>;
 
 export const CollectionUpsertRequest = z.object({
   variantNumber: z.string().min(1),
-  quantity: z.number().int().min(0).default(1),
-  /** Omit condition or language to set the total across those stacks; new copies are near mint English. */
+  quantity: z.number().int().min(0),
+  /**
+   * Omit condition or language to set the total across those stacks; new copies are near mint English.
+   * Notes, grading and purchase details belong to one stack, so with those they default to near mint English.
+   */
   condition: CardCondition.optional(),
   language: z.string().max(16).optional(),
   /** Finish stack; required when foilMode=both has no `-Foil` sibling; omitted → API derives from catalog. */
@@ -161,7 +164,7 @@ export type CollectionImportMode = z.infer<typeof CollectionImportMode>;
 
 export const CollectionImportItemInput = z.object({
   variantNumber: z.string().min(1),
-  quantity: z.number().int().positive(),
+  quantity: z.number().int().positive().max(1_000_000),
   condition: CardCondition.default('near_mint'),
   language: z.string().max(16).default('en'),
   isFoil: z.boolean().optional(),

@@ -109,7 +109,7 @@ export async function pickAndImportCollectionCsv(
     imported += result.imported;
     failedRows += result.failedRows;
     errors.push(...result.errors);
-    importedCopies += chunk.reduce((sum, item) => sum + item.quantity, 0);
+    importedCopies += result.totalCopies;
     onProgress?.({
       phase: 'importing',
       current: importedCopies,
@@ -122,12 +122,12 @@ export async function pickAndImportCollectionCsv(
     phase: 'importing',
     current: parsed.totalCopies,
     total: parsed.totalCopies,
-    message: `Imported ${parsed.totalCopies.toLocaleString()} copies`,
+    message: `Imported ${importedCopies.toLocaleString()} copies`,
   });
 
   return {
     imported,
-    totalCopies: parsed.totalCopies,
+    totalCopies: importedCopies,
     rowsProcessed: parsed.rowsProcessed,
     failedRows,
     errors,

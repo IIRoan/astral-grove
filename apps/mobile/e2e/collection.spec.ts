@@ -22,6 +22,25 @@ test.describe('collection', () => {
     ).toBeVisible();
   });
 
+  test('a CSV import reports its result on the dashboard', async ({ page }) => {
+    await goToTab(page, 'Collection');
+    const choosing = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Import CSV', exact: true }).first().click();
+    const headers =
+      'Variant Number,Card Name,Set,Set Prefix,Rarity,Variant Type,Variant Label,Foil,Quantity,Language,Condition,Grading Company,Grading Value,Grading Label,Notes';
+    const row = `${FOIL_CARD.standardId},,,,,,,,3,,,,,,`;
+    await (
+      await choosing
+    ).setFiles({
+      name: 'collection.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(`${headers}\n${row}`),
+    });
+    await expect(page.getByText(/^Imported 3 copies across 1 printings/)).toBeVisible({
+      timeout: 30_000,
+    });
+  });
+
   test('set card opens missing cards from that set', async ({ page }) => {
     await searchForCard(page, FOIL_CARD.query, FOIL_CARD.name);
     await addToCollectionButton(page, FOIL_CARD.name, FOIL_CARD.standardId).click();

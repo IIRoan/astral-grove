@@ -70,6 +70,20 @@ test.describe('decks', () => {
       );
     await expect(page.getByRole('menuitem', { name: 'Copy TTS list' })).toHaveCount(0);
 
+    // A paste without any known card must not touch the open deck.
+    await page.getByRole('button', { name: 'Import deck list', exact: true }).click();
+    await page
+      .getByRole('textbox')
+      .filter({ visible: true })
+      .last()
+      .fill('https://example.com/decks/not-a-list');
+    await page.getByRole('button', { name: 'Import deck', exact: true }).click();
+    await expect(page.getByText(/No cards found in that text/)).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(
+      page.getByText('Choose your Legend').filter({ visible: true })
+    ).toHaveCount(0);
+
     // Edit back returns to view-only profile, then to My decks.
     await page.getByRole('button', { name: 'Back to deck', exact: true }).click();
     await expect(

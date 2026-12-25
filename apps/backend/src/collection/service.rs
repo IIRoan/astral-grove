@@ -101,8 +101,17 @@ pub async fn mutate_in<C: ConnectionTrait>(
         (None, None) => return Err(missing()),
     };
     // An omitted condition or language covers every stack: clients show one count per printing and finish.
-    let condition = input.get("condition").and_then(Value::as_str);
-    let language = input.get("language").and_then(Value::as_str);
+    // Notes, grading and purchase details describe one stack, so they fall back to near mint English.
+    let detailed = matches!(mutation, Mutation::Set)
+        && METADATA.iter().any(|(field, _)| input.get(field).is_some());
+    let named = |field: &str, default: &'static str| {
+        input
+            .get(field)
+            .and_then(Value::as_str)
+            .or(detailed.then_some(default))
+    };
+    let condition = named("condition", "near_mint");
+    let language = named("language", "en");
     let stacks = db::rows(tx,"SELECT condition,language,quantity FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$2 AND is_foil=$3 AND ($4::text IS NULL OR condition=$4) AND ($5::text IS NULL OR language=$5) ORDER BY is_graded,(condition='near_mint' AND language='en') DESC,updated_at DESC,id FOR UPDATE",vec![collection_id.into(),variant.into(),foil.into(),condition.map(str::to_owned).into(),language.map(str::to_owned).into()]).await?;
     let held: Vec<Stack> = stacks
         .iter()

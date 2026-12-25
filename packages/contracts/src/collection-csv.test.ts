@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   COLLECTION_CSV_HEADERS,
   csvRowToImportItem,
+  parseCollectionCsv,
   type CollectionCsvRow,
 } from './collection-csv.js';
 
@@ -25,8 +26,20 @@ describe('csvRowToImportItem', () => {
     expect(
       csvRowToImportItem(row({ 'Grading Company': 'x'.repeat(65) }), 3)
     ).toMatchObject({ error: { row: 3 } });
-    expect(csvRowToImportItem(row({ Notes: 'fine' }), 4)).toMatchObject({
+    expect(csvRowToImportItem(row({ Quantity: '99999999999' }), 4)).toMatchObject({
+      error: { row: 4 },
+    });
+    expect(csvRowToImportItem(row({ Notes: 'fine' }), 5)).toMatchObject({
       item: { variantNumber: 'OGN-001', notes: 'fine' },
     });
+  });
+
+  test('drops NUL characters, which the database cannot store', () => {
+    const header = COLLECTION_CSV_HEADERS.join(',');
+    const cells = COLLECTION_CSV_HEADERS.map((name) =>
+      name === 'Notes' ? 'a\0b' : ''
+    );
+    const { rows } = parseCollectionCsv(`${header}\n${cells.join(',')}`);
+    expect(rows[0]?.Notes).toBe('ab');
   });
 });

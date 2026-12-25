@@ -266,6 +266,48 @@ test('changing a quantity keeps the details it does not mention', async () => {
   expect((await listStacks(cookie))[0]).toMatchObject({ ...details, notes: null });
 });
 
+test('details without a named stack only touch the near mint English one', async () => {
+  const { cookie } = await harness.signup(app, 'details-stack');
+  await ownStacks(cookie, [
+    { condition: 'near_mint', isFoil: false, quantity: 1 },
+    { condition: 'mint', isFoil: false, quantity: 3 },
+  ]);
+  const signed = { isFoil: false, notes: 'Signed' };
+  expect((await write(cookie, 'PUT', '', signed)).status).toBe(422);
+  expect((await write(cookie, 'PUT', '', { ...signed, quantity: 2 })).status).toBe(200);
+  const stacks = await listStacks(cookie);
+  expect(stacks.find((stack) => stack.condition === 'near_mint')).toMatchObject({
+    quantity: 2,
+    notes: 'Signed',
+  });
+  expect(stacks.find((stack) => stack.condition === 'mint')).toMatchObject({
+    quantity: 3,
+    notes: null,
+  });
+});
+
+test('recent activity reports the copies left across all stacks', async () => {
+  const { cookie } = await harness.signup(app, 'activity-total');
+  await ownStacks(cookie, [
+    { condition: 'near_mint', isFoil: false, quantity: 1 },
+    { condition: 'mint', isFoil: false, quantity: 3 },
+    { condition: 'mint', isFoil: true, quantity: 5 },
+  ]);
+  await write(cookie, 'POST', '/remove', { delta: 1, isFoil: false });
+  await write(cookie, 'POST', '/add', { delta: 2, isFoil: false });
+  const response = await app.fetch(
+    '/api/v1/collection/activity-history',
+    json({ variantNumbers: ['OGN-001'], limit: 2 }, cookie)
+  );
+  const { data } = (await response.json()) as {
+    data: { quantityDelta: number; quantityAfter: number }[];
+  };
+  expect(data.map((event) => [event.quantityDelta, event.quantityAfter])).toEqual([
+    [2, 5],
+    [-1, 3],
+  ]);
+});
+
 test('parallel imports of one CSV wait their turn instead of being rejected', async () => {
   const { cookie, user } = await harness.signup(app, 'import-queue');
   await listStacks(cookie);

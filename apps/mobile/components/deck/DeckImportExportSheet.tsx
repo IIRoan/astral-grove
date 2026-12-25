@@ -109,7 +109,10 @@ export function DeckImportExportSheet({
       await Promise.resolve(onImport(payload));
 
       if (unresolved.length > 0) {
-        const shown = unresolved.slice(0, 3).join(', ');
+        const shown = unresolved
+          .slice(0, 3)
+          .map((line) => (line.length > 60 ? `${line.slice(0, 60)}…` : line))
+          .join(', ');
         const more = unresolved.length > 3 ? ` and ${unresolved.length - 3} more` : '';
         toast.warning(`Imported without lines we couldn’t match: ${shown}${more}.`);
       } else {

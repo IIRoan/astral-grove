@@ -1937,7 +1937,6 @@ export interface components {
     CollectionBatchSyncRequest: {
       items: {
         variantNumber: string;
-        /** @default 1 */
         quantity: number;
         /** @enum {string} */
         condition?:
@@ -2546,7 +2545,6 @@ export interface components {
     CollectionShareStatusRole: 'owner' | 'member';
     CollectionUpsertRequest: {
       variantNumber: string;
-      /** @default 1 */
       quantity: number;
       /** @enum {string} */
       condition?:
@@ -4803,8 +4801,7 @@ export interface components {
     CollectionBatchSyncRequestInput: {
       items: {
         variantNumber: string;
-        /** @default 1 */
-        quantity?: number;
+        quantity: number;
         /** @enum {string} */
         condition?:
           | 'mint'
@@ -5342,8 +5339,7 @@ export interface components {
     };
     CollectionUpsertRequestInput: {
       variantNumber: string;
-      /** @default 1 */
-      quantity?: number;
+      quantity: number;
       /** @enum {string} */
       condition?:
         | 'mint'
@@ -8782,8 +8778,7 @@ export interface operations {
       content: {
         'application/json': {
           acquiredPriceCents?: number | null;
-          /** @default 1 */
-          quantity?: number;
+          quantity: number;
           /** @enum {string} */
           condition?:
             | 'mint'

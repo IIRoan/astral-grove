@@ -334,7 +334,8 @@ export function parseCollectionCsv(content: string): {
   rows: CollectionCsvRow[];
   errors: CollectionImportRowError[];
 } {
-  const records = parseCsvRecords(content.trim());
+  // PostgreSQL text cannot hold NUL characters.
+  const records = parseCsvRecords(content.replaceAll('\0', '').trim());
   if (records.length === 0) {
     return { rows: [], errors: [] };
   }

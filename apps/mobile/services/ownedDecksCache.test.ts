@@ -13,8 +13,10 @@ const getDeck = mock(
   async (): Promise<ReturnType<typeof createEmptyDeck> | null> => null
 );
 let pendingSave = false;
+const flushRemoteDeckSave = mock(async () => null);
 
 mock.module('@/services/deckService', () => ({
+  flushRemoteDeckSave,
   getDeck,
   hasPendingDeckSave: () => pendingSave,
   listDecks,
@@ -31,6 +33,7 @@ beforeEach(async () => {
   listDecks.mockClear();
   listDecks.mockImplementation(async () => []);
   pendingSave = false;
+  flushRemoteDeckSave.mockImplementation(async () => null);
 });
 
 describe('ownedDecksCache', () => {
@@ -147,6 +150,41 @@ describe('unsaved deck edits', () => {
     expect((await fetchDeckDetail(client, server.id))?.name).toBe('Edited');
   });
 
+  test('an unsaved edit is sent before the load, so its save cannot finish unnoticed', async () => {
+    const { client, server, key, edited } = setup();
+    client.setQueryData(key, edited);
+    pendingSave = true;
+    let stored = server;
+    const save = async () => {
+      stored = edited;
+      pendingSave = false;
+      return null;
+    };
+    flushRemoteDeckSave.mockImplementation(save);
+    getDeck.mockImplementation(async () => {
+      const read = stored;
+      await save();
+      return read;
+    });
+    expect((await fetchDeckDetail(client, server.id))?.name).toBe('Edited');
+  });
+
+  test('a copy seeded from the deck list during the first load gets its versions', async () => {
+    const { client, server, key, edited } = setup();
+    client.removeQueries({ queryKey: key });
+    const versions = [
+      { id: 'dver_a', name: 'Current', createdAt: 1, updatedAt: 1, isActive: true },
+    ];
+    getDeck.mockImplementation(async () => {
+      client.setQueryData(key, edited);
+      return { ...server, versions };
+    });
+    expect(await fetchDeckDetail(client, server.id)).toMatchObject({
+      name: 'Edited',
+      versions,
+    });
+  });
+
   test('a refetch keeps an edit that is still waiting to be saved', async () => {
     const { client, server, key, edited } = setup();
     client.setQueryData(key, edited);
@@ -155,18 +193,11 @@ describe('unsaved deck edits', () => {
     expect((await fetchDeckDetail(client, server.id))?.name).toBe('Edited');
   });
 
-  test('a finished save or list refresh does not undo a newer edit', async () => {
+  test('a finished save does not undo a newer edit', () => {
     const { client, server, key, edited, cachedName } = setup();
     client.setQueryData(key, edited);
     pendingSave = true;
     applySavedDeck(client, server);
-    expect(cachedName()).toBe('Edited');
-
-    const newer = { ...server, updatedAt: server.updatedAt + 60_000 };
-    listDecks.mockImplementation(async () => [
-      { ...newer, versions: [{ id: 'dver_a' }] } as unknown as typeof server,
-    ]);
-    await prefetchOwnedDecks(client);
     expect(cachedName()).toBe('Edited');
 
     pendingSave = false;

@@ -163,19 +163,17 @@ export function CollectionImportExportStatus({
   const { importCsv, exportCsv, importProgress } = transfer;
 
   const importResult = importCsv.data;
-  const importError =
-    importCsv.error instanceof Error
-      ? importCsv.error.message
-      : exportCsv.error instanceof Error
-        ? exportCsv.error.message
-        : null;
+  // Closing the file picker is not a failure.
+  const transferError = [importCsv.error, exportCsv.error].find(
+    (error) => error && error.message !== 'Import cancelled'
+  )?.message;
 
   const progressPercent =
     importProgress && importProgress.total > 0
       ? Math.min(100, Math.round((importProgress.current / importProgress.total) * 100))
       : 0;
 
-  const hasStatus = Boolean(importProgress || importResult || importError);
+  const hasStatus = Boolean(importProgress || importResult || transferError);
   if (!hasStatus) return null;
 
   return (
@@ -209,8 +207,8 @@ export function CollectionImportExportStatus({
         </Text>
       ) : null}
 
-      {importError && importError !== 'Import cancelled' ? (
-        <Text className="text-[11px] text-destructive">{importError}</Text>
+      {transferError ? (
+        <Text className="text-[11px] text-destructive">{transferError}</Text>
       ) : null}
     </View>
   );

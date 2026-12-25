@@ -25,7 +25,7 @@ import { useDeckVersions } from '@/hooks/useDeckVersions';
 import { formatVersionUpdatedAt } from '@/lib/deck-version';
 import type { DeckState } from '@/lib/deck-types';
 import { cn } from '@/lib/utils';
-import { flushEditorDeckSave, type DeckSaveStatus } from '@/services/deckService';
+import { flushRemoteDeckSave, type DeckSaveStatus } from '@/services/deckService';
 import type { DeckVersionSummary } from '@riftbound/contracts';
 import { hapticPress } from '@/utils/haptics';
 
@@ -79,12 +79,12 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
 
   const flushActive = useCallback(async (): Promise<boolean> => {
     try {
-      await flushEditorDeckSave(deck);
+      await flushRemoteDeckSave(deck.id, deck.versionId);
       return true;
     } catch {
       return false;
     }
-  }, [deck]);
+  }, [deck.id, deck.versionId]);
 
   const switchTo = useCallback(
     async (versionId: string, skipFlush = false) => {
@@ -115,8 +115,8 @@ export function DeckVersionMenu({ deck, fill = false }: DeckVersionMenuProps) {
   );
 
   const retrySave = useCallback(() => {
-    void flushEditorDeckSave(deck);
-  }, [deck]);
+    void flushRemoteDeckSave(deck.id, deck.versionId).catch(() => undefined);
+  }, [deck.id, deck.versionId]);
 
   const openCreate = useCallback(() => {
     closeMenu();
