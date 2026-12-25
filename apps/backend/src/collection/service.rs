@@ -100,89 +100,126 @@ pub async fn mutate_in<C: ConnectionTrait>(
         }
         (None, None) => return Err(missing()),
     };
-    let condition = input
-        .get("condition")
-        .and_then(Value::as_str)
-        .unwrap_or("near_mint");
-    let language = input
-        .get("language")
-        .and_then(Value::as_str)
-        .unwrap_or("en");
-    let keys: Vec<sea_orm::Value> = vec![
-        collection_id.into(),
-        variant.into(),
-        condition.into(),
-        language.into(),
-        foil.into(),
-    ];
-    let existing = db::rows(tx,"SELECT quantity FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$2 AND condition=$3 AND language=$4 AND is_foil=$5 FOR UPDATE",keys.clone()).await?;
-    let before = existing
-        .first()
-        .and_then(|row| row["quantity"].as_i64())
-        .unwrap_or(0);
-    let after = match mutation {
+    // An omitted condition or language covers every stack: clients show one count per printing and finish.
+    let condition = input.get("condition").and_then(Value::as_str);
+    let language = input.get("language").and_then(Value::as_str);
+    let stacks = db::rows(tx,"SELECT condition,language,quantity FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$2 AND is_foil=$3 AND ($4::text IS NULL OR condition=$4) AND ($5::text IS NULL OR language=$5) ORDER BY is_graded,(condition='near_mint' AND language='en') DESC,updated_at DESC,id FOR UPDATE",vec![collection_id.into(),variant.into(),foil.into(),condition.map(str::to_owned).into(),language.map(str::to_owned).into()]).await?;
+    let held: Vec<Stack> = stacks
+        .iter()
+        .map(|row| {
+            (
+                db::string(row, "condition"),
+                db::string(row, "language"),
+                row["quantity"].as_i64().unwrap_or(0),
+            )
+        })
+        .collect();
+    let total: i64 = held.iter().map(|stack| stack.2).sum();
+    let target = match mutation {
         Mutation::Set => input["quantity"]
             .as_i64()
             .ok_or_else(AppError::validation)?,
-        Mutation::Adjust(delta) => before
+        Mutation::Adjust(delta) => total
             .checked_add(delta)
             .ok_or_else(AppError::validation)?
             .max(0),
         Mutation::Delete => 0,
     };
-    if after > 0 && catalog.is_empty() {
+    if target > 0 && catalog.is_empty() {
         return Err(missing());
     }
-    if after <= 0 {
-        db::execute(tx,"DELETE FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$2 AND condition=$3 AND language=$4 AND is_foil=$5",keys.clone()).await?;
-    } else if matches!(mutation, Mutation::Set) || existing.is_empty() {
-        let mut values = keys.clone();
-        values.extend([
-            after.into(),
-            input
-                .get("notes")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .into(),
-            input
-                .get("isGraded")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-                .into(),
-            input
-                .get("gradeCompany")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .into(),
-            input
-                .get("gradeScore")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .into(),
-            input
-                .get("acquiredAt")
-                .and_then(Value::as_str)
-                .map(|value| crate::instant::milliseconds_only(value).into_owned())
-                .into(),
-            input
-                .get("acquiredPriceCents")
-                .and_then(Value::as_i64)
-                .into(),
-        ]);
-        db::execute(tx,"INSERT INTO collection_items(collection_id,variant_number,condition,language,is_foil,quantity,notes,is_graded,grade_company,grade_score,acquired_at,acquired_price_cents) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,date_trunc('milliseconds',$11::timestamptz),$12) ON CONFLICT(collection_id,variant_number,condition,language,is_foil) DO UPDATE SET quantity=EXCLUDED.quantity,notes=EXCLUDED.notes,is_graded=EXCLUDED.is_graded,grade_company=EXCLUDED.grade_company,grade_score=EXCLUDED.grade_score,acquired_at=EXCLUDED.acquired_at,acquired_price_cents=EXCLUDED.acquired_price_cents,updated_at=now()",values).await?;
-    } else {
-        let mut values = keys.clone();
-        values.push(after.into());
-        db::execute(tx,"INSERT INTO collection_items(collection_id,variant_number,condition,language,is_foil,quantity) VALUES($1::uuid,$2,$3,$4,$5,$6) ON CONFLICT(collection_id,variant_number,condition,language,is_foil) DO UPDATE SET quantity=EXCLUDED.quantity,updated_at=now()",values).await?;
+    let mut on_conflict = "quantity=EXCLUDED.quantity,updated_at=now()".to_owned();
+    if matches!(mutation, Mutation::Set) {
+        // Only supplied fields, so changing a quantity keeps notes, grading and purchase details.
+        for (field, column) in METADATA {
+            if input.get(field).is_some() {
+                on_conflict.push_str(&format!(",{column}=EXCLUDED.{column}"));
+            }
+        }
     }
-    if before != after {
-        db::execute(tx,"INSERT INTO collection_audit_events(collection_id,actor_user_id,action,variant_number,condition,language,is_foil,quantity_before,quantity_after,quantity_delta) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10)",vec![collection_id.into(),user_id.into(),(if action=="upsert"&&after==0 {"delete"}else{action}).into(),variant.into(),condition.into(),language.into(),foil.into(),before.into(),after.into(),(after-before).into()]).await?;
+    let text = |field: &str| input.get(field).and_then(Value::as_str).map(str::to_owned);
+    let mut item = Value::Null;
+    let default = (condition.unwrap_or("near_mint"), language.unwrap_or("en"));
+    for (condition, language, before, after) in stack_changes(&held, default, target) {
+        let keys: Vec<sea_orm::Value> = vec![
+            collection_id.into(),
+            variant.into(),
+            condition.into(),
+            language.into(),
+            foil.into(),
+        ];
+        if after <= 0 {
+            db::execute(tx,"DELETE FROM collection_items WHERE collection_id=$1::uuid AND variant_number=$2 AND condition=$3 AND language=$4 AND is_foil=$5",keys).await?;
+        } else {
+            let mut values = keys.clone();
+            values.extend([
+                after.into(),
+                text("notes").into(),
+                input
+                    .get("isGraded")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    .into(),
+                text("gradeCompany").into(),
+                text("gradeScore").into(),
+                text("acquiredAt")
+                    .map(|value| crate::instant::milliseconds_only(&value).into_owned())
+                    .into(),
+                input
+                    .get("acquiredPriceCents")
+                    .and_then(Value::as_i64)
+                    .into(),
+            ]);
+            db::execute(tx,&format!("INSERT INTO collection_items(collection_id,variant_number,condition,language,is_foil,quantity,notes,is_graded,grade_company,grade_score,acquired_at,acquired_price_cents) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,date_trunc('milliseconds',$11::timestamptz),$12) ON CONFLICT(collection_id,variant_number,condition,language,is_foil) DO UPDATE SET {on_conflict}"),values).await?;
+            item = db::rows(tx,&format!("{ITEM_SELECT} WHERE i.collection_id=$1::uuid AND i.variant_number=$2 AND i.condition=$3 AND i.language=$4 AND i.is_foil=$5"),keys).await?.into_iter().next().unwrap_or(Value::Null);
+        }
+        if before != after {
+            db::execute(tx,"INSERT INTO collection_audit_events(collection_id,actor_user_id,action,variant_number,condition,language,is_foil,quantity_before,quantity_after,quantity_delta) VALUES($1::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10)",vec![collection_id.into(),user_id.into(),(if action=="upsert"&&after==0 {"delete"}else{action}).into(),variant.into(),condition.into(),language.into(),foil.into(),before.into(),after.into(),(after-before).into()]).await?;
+        }
     }
-    Ok(if after > 0 {
-        db::rows(tx,&format!("{ITEM_SELECT} WHERE i.collection_id=$1::uuid AND i.variant_number=$2 AND i.condition=$3 AND i.language=$4 AND i.is_foil=$5"),keys).await?.into_iter().next().unwrap_or(Value::Null)
-    } else {
-        Value::Null
-    })
+    Ok(item)
+}
+
+/// Condition, language and copies held.
+type Stack<'a> = (&'a str, &'a str, i64);
+
+const METADATA: [(&str, &str); 6] = [
+    ("notes", "notes"),
+    ("isGraded", "is_graded"),
+    ("gradeCompany", "grade_company"),
+    ("gradeScore", "grade_score"),
+    ("acquiredAt", "acquired_at"),
+    ("acquiredPriceCents", "acquired_price_cents"),
+];
+
+/// Reach `target` copies in total: extra copies join the default stack, removed ones drain `held` in order.
+/// Yields condition, language, copies before and copies after for each stack to write.
+fn stack_changes<'a>(
+    held: &[Stack<'a>],
+    default: (&'a str, &'a str),
+    target: i64,
+) -> Vec<(&'a str, &'a str, i64, i64)> {
+    let total: i64 = held.iter().map(|stack| stack.2).sum();
+    let existing = held.iter().find(|stack| (stack.0, stack.1) == default);
+    if target > total {
+        let before = existing.map_or(0, |stack| stack.2);
+        return vec![(default.0, default.1, before, before + target - total)];
+    }
+    if target == total {
+        return existing
+            .or(held.first())
+            .map(|&(condition, language, copies)| (condition, language, copies, copies))
+            .into_iter()
+            .collect();
+    }
+    let mut excess = total - target;
+    held.iter()
+        .map_while(|&(condition, language, copies)| {
+            let taken = excess.min(copies);
+            excess -= taken;
+            (taken > 0).then_some((condition, language, copies, copies - taken))
+        })
+        .collect()
 }
 
 fn unique_numbers(numbers: Vec<String>) -> Vec<String> {
@@ -225,6 +262,33 @@ pub async fn quantities(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_total_is_reached_without_losing_or_inventing_copies() {
+        let default = ("near_mint", "en");
+        let mint = ("mint", "en", 3);
+        let near_mint = ("near_mint", "en", 1);
+        assert_eq!(stack_changes(&[], default, 0), []);
+        assert_eq!(stack_changes(&[], default, 2), [("near_mint", "en", 0, 2)]);
+        assert_eq!(stack_changes(&[mint], default, 2), [("mint", "en", 3, 2)]);
+        assert_eq!(
+            stack_changes(&[mint], default, 4),
+            [("near_mint", "en", 0, 1)]
+        );
+        assert_eq!(stack_changes(&[mint], default, 3), [("mint", "en", 3, 3)]);
+        assert_eq!(
+            stack_changes(&[near_mint, mint], default, 2),
+            [("near_mint", "en", 1, 0), ("mint", "en", 3, 2)]
+        );
+        assert_eq!(
+            stack_changes(&[near_mint, mint], default, 0),
+            [("near_mint", "en", 1, 0), ("mint", "en", 3, 0)]
+        );
+        assert_eq!(
+            stack_changes(&[near_mint, mint], default, 6),
+            [("near_mint", "en", 1, 3)]
+        );
+    }
 
     #[test]
     fn quantity_deduplication_keeps_first_seen_order_and_exact_variant_names() {

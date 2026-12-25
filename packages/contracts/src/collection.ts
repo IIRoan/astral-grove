@@ -41,8 +41,9 @@ export type CollectionItem = z.infer<typeof CollectionItem>;
 export const CollectionUpsertRequest = z.object({
   variantNumber: z.string().min(1),
   quantity: z.number().int().min(0).default(1),
-  condition: CardCondition.default('near_mint'),
-  language: z.string().max(16).default('en'),
+  /** Omit condition or language to set the total across those stacks; new copies are near mint English. */
+  condition: CardCondition.optional(),
+  language: z.string().max(16).optional(),
   /** Finish stack; required when foilMode=both has no `-Foil` sibling; omitted → API derives from catalog. */
   isFoil: z.boolean().optional(),
   notes: z.string().max(2000).nullable().optional(),
@@ -57,16 +58,18 @@ export type CollectionUpsertRequest = z.infer<typeof CollectionUpsertRequest>;
 
 export const CollectionAdjustRequest = z.object({
   delta: z.number().int().positive().optional().default(1),
-  condition: CardCondition.optional().default('near_mint'),
-  language: z.string().max(16).optional().default('en'),
+  /** Omit condition or language to remove from any stack; new copies are near mint English. */
+  condition: CardCondition.optional(),
+  language: z.string().max(16).optional(),
   isFoil: z.boolean().optional(),
 });
 
 export type CollectionAdjustRequest = z.infer<typeof CollectionAdjustRequest>;
 
 export const CollectionDeleteQuery = z.object({
-  condition: CardCondition.optional().default('near_mint'),
-  language: z.string().max(16).optional().default('en'),
+  /** Omit condition or language to delete every matching stack. */
+  condition: CardCondition.optional(),
+  language: z.string().max(16).optional(),
   isFoil: QueryBooleanString.optional(),
 });
 

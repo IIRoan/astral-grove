@@ -5,9 +5,11 @@ import {
   getOwnershipRecord,
   type CollectionEntrySeed,
 } from '@/lib/collection-optimistic-cache';
+import type { CollectionEntry } from '@/services/collectionService';
 import {
   applyOptimisticCollectionQuantity,
   beginOptimisticCollectionMutation,
+  collectionCachedQuantity,
   rollbackOptimisticCollectionMutation,
   settleOptimisticCollectionMutation,
 } from '@/lib/collection-mutation-cache';
@@ -111,5 +113,65 @@ describe('overlapping collection mutations', () => {
     const next = add(client, 'OGN-002', 2);
     rollbackOptimisticCollectionMutation(client, next);
     expect(getOwnershipRecord(client)['OGN-002']).toBe(1);
+  });
+});
+
+describe('a card held in several conditions', () => {
+  const stack = (condition: string, quantity: number, updatedAt: number) => ({
+    ...seed,
+    variantNumber: 'OGN-001',
+    condition,
+    language: 'en',
+    quantity,
+    addedAt: 0,
+    updatedAt,
+  });
+  function setup() {
+    const client = new QueryClient();
+    client.setQueryData<CollectionEntry[]>(collectionQueryKeys.all, [
+      stack('mint', 3, 2),
+      stack('near_mint', 1, 1),
+    ]);
+    const stacks = () =>
+      Object.fromEntries(
+        client
+          .getQueryData<CollectionEntry[]>(collectionQueryKeys.all)!
+          .map((entry) => [entry.condition, entry.quantity])
+      );
+    const change = (delta: number) => {
+      const mutation = beginOptimisticCollectionMutation(client);
+      const quantity = collectionCachedQuantity(client, 'OGN-001') + delta;
+      applyOptimisticCollectionQuantity(
+        client,
+        mutation,
+        'OGN-001',
+        quantity,
+        undefined,
+        false,
+        true
+      );
+      return mutation;
+    };
+    return { client, stacks, change };
+  }
+
+  test('counts every stack and removes copies in the same order as the API', () => {
+    const { client, stacks, change } = setup();
+    expect(collectionCachedQuantity(client, 'OGN-001')).toBe(4);
+    change(-1);
+    expect(stacks()).toEqual({ mint: 3 });
+    change(-1);
+    expect(stacks()).toEqual({ mint: 2 });
+    expect(getOwnershipRecord(client)['OGN-001']).toBe(2);
+    change(1);
+    expect(collectionCachedQuantity(client, 'OGN-001')).toBe(3);
+  });
+
+  test('a failed removal restores the full count', () => {
+    const { client, change } = setup();
+    const failed = change(-1);
+    rollbackOptimisticCollectionMutation(client, failed);
+    expect(collectionCachedQuantity(client, 'OGN-001')).toBe(4);
+    expect(getOwnershipRecord(client)['OGN-001']).toBe(4);
   });
 });

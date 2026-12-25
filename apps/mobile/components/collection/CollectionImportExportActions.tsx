@@ -23,7 +23,7 @@ import {
   catalogToolbarSegmentClasses,
 } from '@/constants/catalogToolbar';
 import { useMobileLayout } from '@/hooks/useBreakpoint';
-import { useCollectionImportExport } from '@/hooks/useCollectionImportExport';
+import type { CollectionImportExport } from '@/hooks/useCollectionImportExport';
 import { cn } from '@/lib/utils';
 
 function ToolbarIconButton({
@@ -77,12 +77,14 @@ function ToolbarIconButton({
 }
 
 export function CollectionImportExportToolbar({
+  transfer,
   disabled = false,
 }: {
+  transfer: CollectionImportExport;
   disabled?: boolean;
 }) {
   const { importCsv, exportCsv, ttsSheetOpen, setTtsSheetOpen, previewTts, acceptTts } =
-    useCollectionImportExport();
+    transfer;
   const mobile = useMobileLayout();
 
   const busy =
@@ -154,11 +156,11 @@ export function CollectionImportExportToolbar({
 }
 
 export function CollectionImportExportStatus({
-  disabled: _disabled = false,
+  transfer,
 }: {
-  disabled?: boolean;
+  transfer: CollectionImportExport;
 }) {
-  const { importCsv, exportCsv, importProgress } = useCollectionImportExport();
+  const { importCsv, exportCsv, importProgress } = transfer;
 
   const importResult = importCsv.data;
   const importError =

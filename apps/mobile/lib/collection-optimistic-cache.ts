@@ -38,6 +38,28 @@ export function setOwnershipQuantity(
   );
 }
 
+/** The list has one entry per condition and language; counts shown to the user cover all of them. */
+export function ownedStacks(
+  entries: readonly CollectionEntry[],
+  variantNumber: string,
+  isFoil: boolean
+): CollectionEntry[] {
+  return entries.filter(
+    (entry) => entry.variantNumber === variantNumber && entry.isFoil === isFoil
+  );
+}
+
+export function sumCopies(stacks: readonly CollectionEntry[]): number {
+  return stacks.reduce((sum, stack) => sum + stack.quantity, 0);
+}
+
+function isNearMintEnglish(entry: CollectionEntry): boolean {
+  return (
+    (entry.condition ?? 'near_mint') === 'near_mint' &&
+    (entry.language ?? 'en') === 'en'
+  );
+}
+
 export function applyCollectionQuantity(
   queryClient: QueryClient,
   variantNumber: string,
@@ -48,8 +70,11 @@ export function applyCollectionQuantity(
   const now = Date.now();
   const all =
     queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? [];
-  const index = all.findIndex(
-    (entry) => entry.variantNumber === variantNumber && entry.isFoil === isFoil
+  // Same order as the API: near mint English first, then the most recently changed stack.
+  const stacks = ownedStacks(all, variantNumber, isFoil).sort(
+    (a, b) =>
+      Number(isNearMintEnglish(b)) - Number(isNearMintEnglish(a)) ||
+      b.updatedAt - a.updatedAt
   );
 
   if (quantity <= 0) {
@@ -66,17 +91,23 @@ export function applyCollectionQuantity(
 
   setOwnershipQuantity(queryClient, variantNumber, quantity, isFoil);
 
-  if (index >= 0) {
-    const updated: CollectionEntry = {
-      ...all[index],
-      quantity,
-      isFoil,
-      updatedAt: now,
-    };
-    const nextAll = [...all];
-    nextAll[index] = updated;
+  if (stacks.length > 0) {
+    let change = quantity - sumCopies(stacks);
+    const updated = new Map<CollectionEntry, CollectionEntry>();
+    for (const stack of stacks) {
+      if (change === 0 && updated.size > 0) break;
+      const next = Math.max(0, stack.quantity + change);
+      change -= next - stack.quantity;
+      updated.set(stack, { ...stack, quantity: next, updatedAt: now });
+    }
+    const nextAll = all
+      .map((entry) => updated.get(entry) ?? entry)
+      .filter((entry) => entry.quantity > 0);
     queryClient.setQueryData(collectionQueryKeys.all, nextAll);
-    queryClient.setQueryData(collectionQueryKeys.entry(variantNumber), updated);
+    queryClient.setQueryData(
+      collectionQueryKeys.entry(variantNumber),
+      ownedStacks(nextAll, variantNumber, isFoil)[0]
+    );
     return;
   }
 

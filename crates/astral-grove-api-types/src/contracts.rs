@@ -313,8 +313,10 @@ pub struct CollectionActivityHistoryResponseMeta {
 #[serde(rename_all = "camelCase")]
 pub struct CollectionAdjustRequest {
     pub delta: i64,
-    pub condition: CardCondition,
-    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<CardCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_foil: Option<bool>,
 }
@@ -421,8 +423,10 @@ pub struct CollectionBatchSyncResponseData {
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CollectionDeleteQuery {
-    pub condition: CardCondition,
-    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<CardCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_foil: Option<QueryBooleanString>,
 }
@@ -807,8 +811,10 @@ pub struct CollectionShareStatusResponse {
 pub struct CollectionUpsertRequest {
     pub variant_number: String,
     pub quantity: i64,
-    pub condition: CardCondition,
-    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<CardCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_foil: Option<bool>,
     #[serde(

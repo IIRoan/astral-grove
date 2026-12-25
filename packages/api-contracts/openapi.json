@@ -2033,10 +2033,9 @@
                       "heavily_played",
                       "damaged",
                       "unspecified"
-                    ],
-                    "default": "near_mint"
+                    ]
                   },
-                  "language": { "type": "string", "maxLength": 16, "default": "en" },
+                  "language": { "type": "string", "maxLength": 16 },
                   "isFoil": { "type": "boolean" },
                   "notes": {
                     "anyOf": [
@@ -2114,15 +2113,14 @@
                 "heavily_played",
                 "damaged",
                 "unspecified"
-              ],
-              "default": "near_mint"
+              ]
             }
           },
           {
             "in": "query",
             "name": "language",
             "required": false,
-            "schema": { "type": "string", "maxLength": 16, "default": "en" }
+            "schema": { "type": "string", "maxLength": 16 }
           },
           {
             "in": "query",
@@ -4080,13 +4078,12 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": { "type": "boolean" }
         },
-        "required": ["delta", "condition", "language"]
+        "required": ["delta"]
       },
       "CollectionAuditAction": {
         "type": "string",
@@ -4351,10 +4348,9 @@
                     "heavily_played",
                     "damaged",
                     "unspecified"
-                  ],
-                  "default": "near_mint"
+                  ]
                 },
-                "language": { "type": "string", "maxLength": 16, "default": "en" },
+                "language": { "type": "string", "maxLength": 16 },
                 "isFoil": { "type": "boolean" },
                 "notes": {
                   "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
@@ -4376,7 +4372,7 @@
                   "anyOf": [{ "type": "integer" }, { "type": "null" }]
                 }
               },
-              "required": ["variantNumber", "quantity", "condition", "language"]
+              "required": ["variantNumber", "quantity"]
             },
             "maxItems": 500
           }
@@ -4412,13 +4408,12 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": { "type": "boolean" }
         },
-        "required": ["condition", "language"]
+        "required": []
       },
       "CollectionImportMode": { "type": "string", "enum": ["set", "add"] },
       "CollectionImportPreviewChange": {
@@ -5536,10 +5531,9 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": { "type": "boolean" },
           "notes": {
             "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
@@ -5556,7 +5550,7 @@
           },
           "acquiredPriceCents": { "anyOf": [{ "type": "integer" }, { "type": "null" }] }
         },
-        "required": ["variantNumber", "quantity", "condition", "language"]
+        "required": ["variantNumber", "quantity"]
       },
       "ColorRef": {
         "type": "object",
@@ -9985,10 +9979,9 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": { "type": "boolean" }
         },
         "required": []
@@ -10252,10 +10245,9 @@
                     "heavily_played",
                     "damaged",
                     "unspecified"
-                  ],
-                  "default": "near_mint"
+                  ]
                 },
-                "language": { "type": "string", "maxLength": 16, "default": "en" },
+                "language": { "type": "string", "maxLength": 16 },
                 "isFoil": { "type": "boolean" },
                 "notes": {
                   "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
@@ -10308,10 +10300,9 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": {
             "anyOf": [
               { "type": "string", "enum": ["true"] },
@@ -11338,10 +11329,9 @@
               "heavily_played",
               "damaged",
               "unspecified"
-            ],
-            "default": "near_mint"
+            ]
           },
-          "language": { "type": "string", "maxLength": 16, "default": "en" },
+          "language": { "type": "string", "maxLength": 16 },
           "isFoil": { "type": "boolean" },
           "notes": {
             "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]

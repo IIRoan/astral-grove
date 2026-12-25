@@ -11,9 +11,7 @@ import {
   addToCollection,
   adjustCollectionQuantity,
   getCollection,
-  removeFromCollection,
   removeManyFromCollection,
-  updateCollectionQuantity,
   type CollectionEntry,
 } from '@/services/collectionService';
 import {
@@ -511,51 +509,6 @@ export function useCollectionMutations() {
     },
   });
 
-  const setQuantity = useMutation({
-    mutationKey: collectionMutationKey,
-    meta: { action: 'collection.set_quantity' },
-    mutationFn: ({
-      variantNumber,
-      quantity,
-      isFoil,
-    }: {
-      variantNumber: string;
-      quantity: number;
-      isFoil?: boolean;
-    }) => updateCollectionQuantity(variantNumber, quantity, isFoil),
-    onMutate: (vars) => {
-      const isFoil = vars.isFoil ?? false;
-      const context = beginCollectionMutation(queryClient, vars.variantNumber);
-      const previousQuantity = collectionCachedQuantity(
-        queryClient,
-        vars.variantNumber,
-        isFoil
-      );
-      applyOptimisticCollectionQuantity(
-        queryClient,
-        context.optimistic,
-        vars.variantNumber,
-        vars.quantity,
-        undefined,
-        isFoil
-      );
-      recordMutationActivity(queryClient, context, {
-        variantNumber: vars.variantNumber,
-        previousQuantity,
-        nextQuantity: vars.quantity,
-        isFoil,
-        actor,
-      });
-      return context;
-    },
-    onError: (_error, _vars, context) => {
-      rollbackCollectionCache(queryClient, context);
-    },
-    onSettled: (_data, _error, _vars, context) => {
-      reconcileCollectionEntries(queryClient, context);
-    },
-  });
-
   const adjustQuantity = useMutation({
     mutationKey: collectionMutationKey,
     meta: { action: 'collection.adjust_quantity' },
@@ -603,70 +556,24 @@ export function useCollectionMutations() {
     },
   });
 
-  const removeCard = useMutation({
-    mutationKey: collectionMutationKey,
-    meta: { action: 'collection.remove' },
-    mutationFn: (input: string | { variantNumber: string; isFoil?: boolean }) => {
-      const variantNumber = typeof input === 'string' ? input : input.variantNumber;
-      const isFoil = typeof input === 'string' ? undefined : input.isFoil;
-      return removeFromCollection(variantNumber, isFoil);
-    },
-    onMutate: (input) => {
-      const variantNumber = typeof input === 'string' ? input : input.variantNumber;
-      const isFoil = typeof input === 'string' ? false : (input.isFoil ?? false);
-      const context = beginCollectionMutation(queryClient, variantNumber);
-      const previousQuantity = collectionCachedQuantity(
-        queryClient,
-        variantNumber,
-        isFoil
-      );
-      applyOptimisticCollectionQuantity(
-        queryClient,
-        context.optimistic,
-        variantNumber,
-        0,
-        undefined,
-        isFoil
-      );
-      recordMutationActivity(queryClient, context, {
-        variantNumber,
-        previousQuantity,
-        nextQuantity: 0,
-        isFoil,
-        actor,
-      });
-      return context;
-    },
-    onError: (_error, _vars, context) => {
-      rollbackCollectionCache(queryClient, context);
-    },
-    onSettled: (_data, _error, _vars, context) => {
-      reconcileCollectionEntries(queryClient, context);
-    },
-  });
-
   const removeMany = useMutation({
     mutationKey: collectionMutationKey,
     meta: { action: 'collection.remove_many' },
-    mutationFn: (variantNumbers: string[]) => removeManyFromCollection(variantNumbers),
-    onMutate: (variantNumbers) => {
-      const context = beginCollectionMutation(queryClient, variantNumbers[0] ?? '');
-      for (const variantNumber of variantNumbers) {
+    mutationFn: (printings: Array<{ variantNumber: string; isFoil: boolean }>) =>
+      removeManyFromCollection(printings),
+    onMutate: (printings) => {
+      const context = beginCollectionMutation(
+        queryClient,
+        printings[0]?.variantNumber ?? ''
+      );
+      for (const { variantNumber, isFoil } of printings) {
         applyOptimisticCollectionQuantity(
           queryClient,
           context.optimistic,
           variantNumber,
           0,
           undefined,
-          false
-        );
-        applyOptimisticCollectionQuantity(
-          queryClient,
-          context.optimistic,
-          variantNumber,
-          0,
-          undefined,
-          true
+          isFoil
         );
         void queryClient.cancelQueries({
           queryKey: collectionQueryKeys.entry(variantNumber),
@@ -675,10 +582,10 @@ export function useCollectionMutations() {
       }
       return context;
     },
-    onError: (_error, _variantNumbers, context) => {
+    onError: (_error, _printings, context) => {
       rollbackCollectionCache(queryClient, context);
     },
-    onSettled: (_data, _error, _variantNumbers, context) => {
+    onSettled: (_data, _error, _printings, context) => {
       reconcileCollectionEntries(queryClient, context);
     },
   });
@@ -686,9 +593,7 @@ export function useCollectionMutations() {
   return {
     addCard,
     addFromDetail,
-    setQuantity,
     adjustQuantity,
-    removeCard,
     removeMany,
   };
 }

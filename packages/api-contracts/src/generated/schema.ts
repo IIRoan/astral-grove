@@ -1783,11 +1783,8 @@ export interface components {
     CollectionAdjustRequest: {
       /** @default 1 */
       delta: number;
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
-      condition:
+      /** @enum {string} */
+      condition?:
         | 'mint'
         | 'near_mint'
         | 'lightly_played'
@@ -1795,8 +1792,7 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
-      language: string;
+      language?: string;
       isFoil?: boolean;
     };
     /** @enum {string} */
@@ -1943,11 +1939,8 @@ export interface components {
         variantNumber: string;
         /** @default 1 */
         quantity: number;
-        /**
-         * @default near_mint
-         * @enum {string}
-         */
-        condition:
+        /** @enum {string} */
+        condition?:
           | 'mint'
           | 'near_mint'
           | 'lightly_played'
@@ -1955,8 +1948,7 @@ export interface components {
           | 'heavily_played'
           | 'damaged'
           | 'unspecified';
-        /** @default en */
-        language: string;
+        language?: string;
         isFoil?: boolean;
         notes?: string | null;
         isGraded?: boolean;
@@ -1976,11 +1968,8 @@ export interface components {
       synced: number;
     };
     CollectionDeleteQuery: {
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
-      condition:
+      /** @enum {string} */
+      condition?:
         | 'mint'
         | 'near_mint'
         | 'lightly_played'
@@ -1988,8 +1977,7 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
-      language: string;
+      language?: string;
       isFoil?: boolean;
     };
     /** @enum {string} */
@@ -2560,11 +2548,8 @@ export interface components {
       variantNumber: string;
       /** @default 1 */
       quantity: number;
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
-      condition:
+      /** @enum {string} */
+      condition?:
         | 'mint'
         | 'near_mint'
         | 'lightly_played'
@@ -2572,8 +2557,7 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
-      language: string;
+      language?: string;
       isFoil?: boolean;
       notes?: string | null;
       isGraded?: boolean;
@@ -4672,10 +4656,7 @@ export interface components {
     CollectionAdjustRequestInput: {
       /** @default 1 */
       delta?: number;
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
+      /** @enum {string} */
       condition?:
         | 'mint'
         | 'near_mint'
@@ -4684,7 +4665,6 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
       language?: string;
       isFoil?: boolean;
     };
@@ -4825,10 +4805,7 @@ export interface components {
         variantNumber: string;
         /** @default 1 */
         quantity?: number;
-        /**
-         * @default near_mint
-         * @enum {string}
-         */
+        /** @enum {string} */
         condition?:
           | 'mint'
           | 'near_mint'
@@ -4837,7 +4814,6 @@ export interface components {
           | 'heavily_played'
           | 'damaged'
           | 'unspecified';
-        /** @default en */
         language?: string;
         isFoil?: boolean;
         notes?: string | null;
@@ -4854,10 +4830,7 @@ export interface components {
       };
     };
     CollectionDeleteQueryInput: {
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
+      /** @enum {string} */
       condition?:
         | 'mint'
         | 'near_mint'
@@ -4866,7 +4839,6 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
       language?: string;
       isFoil?: 'true' | 'false';
     };
@@ -5372,10 +5344,7 @@ export interface components {
       variantNumber: string;
       /** @default 1 */
       quantity?: number;
-      /**
-       * @default near_mint
-       * @enum {string}
-       */
+      /** @enum {string} */
       condition?:
         | 'mint'
         | 'near_mint'
@@ -5384,7 +5353,6 @@ export interface components {
         | 'heavily_played'
         | 'damaged'
         | 'unspecified';
-      /** @default en */
       language?: string;
       isFoil?: boolean;
       notes?: string | null;
@@ -8816,10 +8784,7 @@ export interface operations {
           acquiredPriceCents?: number | null;
           /** @default 1 */
           quantity?: number;
-          /**
-           * @default near_mint
-           * @enum {string}
-           */
+          /** @enum {string} */
           condition?:
             | 'mint'
             | 'near_mint'
@@ -8828,7 +8793,6 @@ export interface operations {
             | 'heavily_played'
             | 'damaged'
             | 'unspecified';
-          /** @default en */
           language?: string;
           isFoil?: boolean;
           notes?: string | null;

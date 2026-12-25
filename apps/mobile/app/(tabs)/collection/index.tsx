@@ -19,6 +19,7 @@ import { Text } from '@/components/ui/text';
 import { Button, ButtonText } from '@/components/ui/button';
 import { useMobileLayout } from '@/hooks/useBreakpoint';
 import { useCollection } from '@/hooks/useCollection';
+import { useCollectionImportExport } from '@/hooks/useCollectionImportExport';
 import { useCollectionInsights } from '@/hooks/useCollectionInsights';
 import { useFiltersData } from '@/hooks/useFiltersData';
 import { getSetCatalogEntry } from '@/constants/setCatalog';
@@ -46,6 +47,8 @@ function CollectionScreenBody() {
   const { data: collection = [], isLoading } = useCollection();
   const filtersQuery = useFiltersData();
   const insightsQuery = useCollectionInsights(collection);
+  // Shared by the toolbar that starts a transfer and the status that reports it.
+  const transfer = useCollectionImportExport();
 
   const totalCopies = useMemo(() => sumCollectionCopies(collection), [collection]);
   const uniqueCards = useMemo(() => countUniqueCardNames(collection), [collection]);
@@ -116,9 +119,9 @@ function CollectionScreenBody() {
               {totalCopies.toLocaleString()} cards · {valueLabel} estimated value
             </Text>
           </View>
-          <CollectionImportExportToolbar disabled={isLoading} />
+          <CollectionImportExportToolbar transfer={transfer} disabled={isLoading} />
         </View>
-        <CollectionImportExportStatus disabled={isLoading} />
+        <CollectionImportExportStatus transfer={transfer} />
       </View>
 
       <View className="mb-8">

@@ -15,9 +15,7 @@ mock.module('@/services/collectionService', () => ({
   addDetailToCollection: mock(),
   addToCollection,
   adjustCollectionQuantity: mock(),
-  removeFromCollection: mock(),
   removeManyFromCollection: mock(),
-  updateCollectionQuantity: mock(),
 }));
 mock.module('@/services/collectionCacheService', () => ({
   persistCollection,
