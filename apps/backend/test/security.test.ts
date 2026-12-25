@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from 'bun:test';
-import { cookie, createHarness, json, password, waitFor } from './support';
+import {
+  cookie,
+  createHarness,
+  json,
+  password,
+  testDatabase,
+  waitFor,
+} from './support';
 import { startJmapFixture } from './fixtures/jmap';
 import { startOfflineUpstream } from './fixtures/offline';
 import {
@@ -1039,6 +1046,155 @@ test('a password change verified before a reset cannot override it', async () =>
     await reset;
     await change;
   }
+});
+
+test('a repeated sign-up only mails a code for the password that started the account', async () => {
+  const mail = startJmapFixture();
+  try {
+    const server = await mailServer(mail);
+    const user = await harness.signup(server, 'repeat');
+    addresses.push(user.email);
+    await mail.received(1);
+    const repeat = async (secret: string) => {
+      const response = await server.fetch(
+        '/api/auth/sign-up/email',
+        json({ name: 'repeat', email: user.email, password: secret })
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const same = await repeat(password);
+    expect(await lastMail(mail, 2)).toMatch(/Verification code: \d{6}/);
+    // Somebody else's password: a code would activate the password of whoever came first.
+    const other = await repeat('another-password-123');
+    const notice = await lastMail(mail, 3);
+    expect(notice).toContain('already has an account');
+    expect(notice).not.toMatch(/\d{6}|https?:|token/);
+    for (const { status, body } of [same, other]) {
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        token: null,
+        user: { email: user.email, name: 'repeat', emailVerified: false },
+      });
+      expect(Object.keys(body.user).sort()).toEqual(
+        Object.keys(user.user).concat('createdAt', 'updatedAt').sort()
+      );
+    }
+    // The mails share the budget of every other code sent to the address.
+    expect((await repeat(password)).status).toBe(429);
+    expect(mail.messages).toHaveLength(3);
+  } finally {
+    mail.stop();
+  }
+});
+
+test('the mailed link lets the original screen sign in, and waiting for it never voids the code', async () => {
+  const mail = startJmapFixture();
+  try {
+    const server = await mailServer(mail);
+    const user = await harness.signup(server, 'link-continue');
+    addresses.push(user.email);
+    const text = await lastMail(mail, 1);
+    const signIn = () =>
+      server.fetch('/api/auth/sign-in/email', json({ email: user.email, password }));
+    const verify = (otp: string) =>
+      server.fetch(
+        '/api/auth/email-otp/verify-email',
+        json({ email: user.email, otp })
+      );
+    const identifier = `email-verification-otp-${user.email}`;
+    const code = () =>
+      sql`SELECT value FROM verification WHERE identifier=${identifier}`;
+    const [before] = await code();
+    expect((await signIn()).status).toBe(403);
+    expect([...(await code())]).toEqual([before!]);
+    const link = new URL(text.match(/Or open this link: (\S+)/)![1]!);
+    expect((await verify(link.searchParams.get('token')!)).status).toBe(200);
+    expect((await verify(text.match(/Verification code: (\d{6})/)![1]!)).status).toBe(
+      400
+    );
+    expect((await signIn()).status).toBe(200);
+    expect(mail.messages).toHaveLength(1);
+
+    const late = await harness.signup(server, 'link-late');
+    addresses.push(late.email);
+    await mail.received(2);
+    await sql`UPDATE verification SET expires_at=now() WHERE identifier=${`email-verification-otp-${late.email}`}`;
+    const expired = await server.fetch(
+      '/api/auth/sign-in/email',
+      json({ email: late.email, password })
+    );
+    expect(expired.status).toBe(403);
+    expect(await lastMail(mail, 3)).toMatch(/Verification code: \d{6}/);
+  } finally {
+    mail.stop();
+  }
+});
+
+test('people behind one address do not use up each other sign-in and code attempts', async () => {
+  const server = await harness.startServer({ NODE_ENV: 'development' });
+  const code = (email: string) =>
+    server.fetch(
+      '/api/auth/email-otp/send-verification-otp',
+      json({ email, type: 'email-verification' })
+    );
+  const unknown = (label: string | number) =>
+    `security-crowd-${label}-${crypto.randomUUID()}@test.riftbound.dev`;
+  const first = unknown('first');
+  addresses.push('security-crowd-');
+  for (let attempt = 0; attempt < 4; attempt++)
+    expect((await code(first.toUpperCase())).status).toBe(attempt < 3 ? 200 : 429);
+  for (let index = 3; index < 31; index++)
+    expect((await code(unknown(index))).status).toBe(index < 30 ? 200 : 429);
+  for (let index = 0; index < 4; index++) {
+    const response = await server.fetch(
+      '/api/auth/sign-in/email',
+      json({ email: unknown('sign-in'), password })
+    );
+    expect(response.status).toBe(401);
+  }
+});
+
+test('the request limit follows the signed-in user, not the address or a made-up token', async () => {
+  const server = await harness.startServer({
+    NODE_ENV: 'production',
+    DATABASE_URL: `${testDatabase}?sslmode=disable`,
+    TRUSTED_PROXY_CIDRS: '127.0.0.1/32',
+    SYNC_CRON_ENABLED: 'false',
+  });
+  const a = await harness.signup(server, 'limit-a'),
+    b = await harness.signup(server, 'limit-b');
+  const get = async (path: string, headers: Record<string, string>) =>
+    (
+      await server.fetch(path, {
+        headers: { 'x-forwarded-for': '198.51.100.9', ...headers },
+      })
+    ).status;
+  const times = async (count: number, send: (index: number) => Promise<number>) => {
+    const statuses: number[] = [];
+    while (statuses.length < count)
+      statuses.push(
+        ...(await Promise.all(
+          Array.from({ length: Math.min(20, count - statuses.length) }, (_, index) =>
+            send(statuses.length + index)
+          )
+        ))
+      );
+    return statuses.filter((status) => status === 429).length;
+  };
+  const settings = '/api/v1/settings/desktop';
+  for (const user of [a, b])
+    expect(await get(settings, { cookie: user.cookie })).toBe(200);
+  expect(await times(181, () => get(settings, { cookie: a.cookie }))).toBe(1);
+  // The same user on another connection still shares the budget; a neighbour does not.
+  expect(
+    await get(settings, { cookie: a.cookie, 'x-forwarded-for': '198.51.100.10' })
+  ).toBe(429);
+  expect(await get(settings, { cookie: b.cookie })).toBe(200);
+  const madeUp = await times(620, (index) =>
+    get(settings, { authorization: `Bearer made-up-${index}` })
+  );
+  expect(madeUp).toBeGreaterThan(0);
+  expect(await get(settings, { cookie: b.cookie })).toBe(200);
 });
 
 test('emailed verification links survive guess exhaustion and later resends', async () => {

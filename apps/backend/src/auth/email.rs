@@ -51,6 +51,14 @@ pub fn verification(state: &AppState, email: &str, otp: &str, token: &str) -> Me
         ),
     }
 }
+/// Sent to whoever reads the mailbox, not to the person signing up, so it carries no code or link.
+pub fn account_exists() -> Message {
+    Message {
+        subject: "You already have an Astral Grove account".into(),
+        text: "Someone tried to sign up for The Astral Grove with this email address, but it already has an account.\n\nIf that was you, sign in with your password. If you do not know it, choose \"Forgot password?\" on the sign-in screen to set a new one.\n\nIf it was not you, you can ignore the email.\n".into(),
+        html: "<p>Someone tried to sign up for The Astral Grove with this email address, but it already has an account.</p><p>If that was you, sign in with your password. If you do not know it, choose <strong>Forgot password?</strong> on the sign-in screen to set a new one.</p><p style=\"color:#666;font-size:0.9em\">If it was not you, you can ignore the email.</p>".into(),
+    }
+}
 pub fn change_email(current: &str, otp: &str) -> Message {
     Message {
         subject: "Verify your new Astral Grove email".into(),

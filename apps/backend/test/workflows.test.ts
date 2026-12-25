@@ -11,6 +11,8 @@ import {
   PaLogicalCard,
   CatalogIndexResponse,
   FiltersResponse,
+  PriceHistoryResponse,
+  PricesListResponse,
 } from '@riftbound/contracts';
 import { createHarness, json, runCommand, waitFor } from './support';
 const { startServer, stopServer, signup, sql } = createHarness();
@@ -186,6 +188,72 @@ test('price sync persists current and daily prices and skips unchanged exports',
   const next = await sync();
   expect(next.status).toBe(200);
   expect(SyncPricesResponse.parse(await next.json()).data.changed).toBe(false);
+});
+test('new prices are announced when the card id backfill fails, and a foil without sales has no market price', async () => {
+  const [foil] =
+    await sql`SELECT cardmarket_id AS id FROM prices WHERE is_foil AND market_price>0 ORDER BY cardmarket_id LIMIT 1`;
+  const [unsold] =
+    await sql`SELECT cardmarket_id AS id FROM price_daily WHERE is_foil AND market_price=0 ORDER BY price_date DESC LIMIT 1`;
+  const exports = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (!pathname.startsWith('/priceGuide/'))
+        return new Response(null, { status: 500 });
+      const guide = await (await fetch(upstream.url + pathname)).json();
+      for (const entry of guide.priceGuides)
+        if (entry.idProduct === foil!.id)
+          Object.assign(entry, {
+            'low-foil': 1.5,
+            'trend-foil': 0,
+            'avg-foil': null,
+            'avg1-foil': null,
+            'avg7-foil': null,
+            'avg30-foil': null,
+          });
+      return Response.json(guide);
+    },
+  });
+  const other = createHarness();
+  try {
+    const server = await other.startServer({
+      PA_BASE_URL: upstream.url,
+      CARDMARKET_EXPORT_BASE_URL: exports.url.origin,
+    });
+    const pricesHash = async () =>
+      FiltersResponse.parse(await (await server.fetch('/api/v1/filters')).json()).meta
+        .pricesCatalogHash;
+    const before = await pricesHash();
+    const sync = await server.fetch('/api/v1/sync/prices', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + server.config.ADMIN_SYNC_TOKEN },
+    });
+    expect(sync.status).toBe(500);
+    expect(await pricesHash()).not.toBe(before);
+
+    const prices = PricesListResponse.parse(
+      await (
+        await server.fetch(`/api/v1/prices?cardmarketId=${foil!.id}&isFoil=true`)
+      ).json()
+    );
+    expect(prices.data).toHaveLength(1);
+    expect(prices.data[0]).toMatchObject({ lowPrice: 1.5, marketPrice: null });
+
+    // Days recorded as 0 before this rule existed must not read as a price either.
+    const history = PriceHistoryResponse.parse(
+      await (
+        await server.fetch(
+          `/api/v1/prices/history?cardmarketId=${unsold!.id}&isFoil=true&days=365`
+        )
+      ).json()
+    );
+    expect(history.data.length).toBeGreaterThan(0);
+    expect(history.data.some((row) => row.marketPrice === 0)).toBe(false);
+  } finally {
+    await other.stopServer();
+    exports.stop(true);
+  }
 });
 test('image derivatives persist to S3, validate decoding and use conditional HTTP caching', async () => {
   const response = await app.fetch('/api/v1/images/cards/workflow.png?w=%2B96');

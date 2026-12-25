@@ -40,6 +40,8 @@ pub struct AppState {
     pub release_storage: Option<images::Storage>,
     pub catalog: catalog::query::Cache,
     pub limits: middleware::Limits,
+    /// Tokens of recently confirmed sessions with their user; only used to pick a request limit.
+    pub sessions: tokio::sync::Mutex<cache::TtlCache<String>>,
     pub body_slots: tokio::sync::Semaphore,
     pub import_slots: tokio::sync::Semaphore,
     /// Kept apart from client limits so saturated client buckets cannot block upstream work.
@@ -115,6 +117,11 @@ impl AppState {
             release_storage,
             catalog: Default::default(),
             limits: Default::default(),
+            sessions: tokio::sync::Mutex::new(cache::TtlCache::new(
+                std::time::Duration::from_secs(600),
+                10_000,
+                None,
+            )),
             body_slots: tokio::sync::Semaphore::new(64),
             import_slots: tokio::sync::Semaphore::new(4),
             upstream_budget: Default::default(),

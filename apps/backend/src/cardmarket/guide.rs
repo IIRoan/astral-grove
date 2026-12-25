@@ -102,6 +102,10 @@ pub fn map(guide: &Guide) -> Result<Vec<Value>> {
     let timestamp = time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(at) * 1_000_000)
         .map_err(|_| AppError::internal())?;
     let updated = db::iso(timestamp);
+    // Cardmarket reports a trend of 0 for products without any sales.
+    let sold = |trend: Option<f64>, avg: Option<f64>, avg7: Option<f64>| {
+        trend.filter(|value| !(*value == 0.0 && avg.is_none() && avg7.is_none()))
+    };
     let mut rows = Vec::new();
     for entry in &guide.prices {
         let plain = entry.avg.is_some()
@@ -109,16 +113,13 @@ pub fn map(guide: &Guide) -> Result<Vec<Value>> {
             || entry.avg7.is_some()
             || entry.avg30.is_some()
             || entry.trend.is_some_and(|value| value > 0.0);
-        let trend = entry
-            .trend
-            .filter(|value| !(*value == 0.0 && entry.avg.is_none() && entry.avg7.is_none()));
         if plain {
             rows.push(row(
                 entry.id,
                 false,
                 [
                     entry.low,
-                    trend,
+                    sold(entry.trend, entry.avg, entry.avg7),
                     entry.avg,
                     entry.avg1,
                     entry.avg7,
@@ -127,7 +128,7 @@ pub fn map(guide: &Guide) -> Result<Vec<Value>> {
                 &updated,
             ));
         }
-        let foil = [
+        let mut foil = [
             entry.low_foil,
             entry.trend_foil,
             entry.avg_foil,
@@ -136,6 +137,7 @@ pub fn map(guide: &Guide) -> Result<Vec<Value>> {
             entry.avg30_foil,
         ];
         if foil.iter().any(Option::is_some) {
+            foil[1] = sold(entry.trend_foil, entry.avg_foil, entry.avg7_foil);
             rows.push(row(entry.id, true, foil, &updated));
         }
     }
@@ -228,6 +230,9 @@ pub async fn sync(state: &AppState) -> Result<Value> {
         let guide: Guide = serde_json::from_value(input)?;
         let rows = map(&guide)?;
         let mut result = persist(state, &rows, guide.prices.len(), game, &guide.created_at).await?;
+        if result["changed"] == true {
+            state.catalog.invalidate().await;
+        }
         let unmapped = db::rows(
             &state.db,
             "SELECT count(*)::bigint AS count FROM variants WHERE cardmarket_id IS NULL",
@@ -238,14 +243,13 @@ pub async fn sync(state: &AppState) -> Result<Value> {
         .and_then(|row| row["count"].as_i64())
         .unwrap_or(0);
         result["cardmarketIdsBackfilled"] = if result["changed"] == true || unmapped > 0 {
-            json!(super::backfill::run(state, game).await?)
+            let backfilled = super::backfill::run(state, game).await;
+            // A backfill that fails part-way has already saved some IDs.
+            state.catalog.invalidate().await;
+            json!(backfilled?)
         } else {
             json!(0)
         };
-        if result["changed"] == true || result["cardmarketIdsBackfilled"].as_i64().unwrap_or(0) > 0
-        {
-            state.catalog.invalidate().await;
-        }
         Ok::<_, AppError>(result)
     }
     .await;
@@ -296,5 +300,28 @@ mod tests {
         ] {
             assert_eq!(decimal(Some(value)), json!(expected));
         }
+    }
+    #[test]
+    fn products_without_sales_have_no_market_price() -> Result<()> {
+        let guide: Guide = serde_json::from_value(
+            json!({"version":1,"createdAt":"2026-10-18T00:00:00.000Z","priceGuides":[
+                {"idProduct":1,"idCategory":1,"low":0.2,"trend":0,"avg30":0.3,"low-foil":0.28,"trend-foil":0},
+                {"idProduct":2,"idCategory":1,"trend":0,"avg":0.4,"trend-foil":0,"avg7-foil":0.5}
+            ]}),
+        )?;
+        let market = map(&guide)?
+            .iter()
+            .map(|row| (row["isFoil"] == true, row["marketPrice"].clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            market,
+            [
+                (false, Value::Null),
+                (true, Value::Null),
+                (false, json!("0.00")),
+                (true, json!("0.00"))
+            ]
+        );
+        Ok(())
     }
 }

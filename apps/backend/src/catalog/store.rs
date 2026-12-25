@@ -60,25 +60,25 @@ pub async fn upsert(state: &AppState, card: &Value) -> Result<bool> {
     state.catalog.invalidate().await;
     Ok(true)
 }
+pub async fn catalog_hash(state: &AppState) -> Result<String> {
+    let row=db::rows(&state.db,"SELECT encode(sha256(convert_to(string_agg(v.id||':'||v.card_id||':'||v.content_hash||':'||c.content_hash,',' ORDER BY v.id),'UTF8')),'hex') AS digest FROM variants v JOIN cards c ON c.id=v.card_id",vec![]).await?.into_iter().next().unwrap_or(json!({}));
+    Ok(hash(&json!({"localCatalog":db::string(&row, "digest")})))
+}
 pub async fn hashes(state: &AppState) -> Result<(String, String)> {
     let (generation, memo) = state.catalog.hashes();
     if let Some(memo) = memo {
         return Ok(memo);
     }
+    // Computed from the tables, because cards are also saved between two catalog syncs.
+    let catalog = catalog_hash(state).await?;
     let rows = db::rows(
         &state.db,
-        "SELECT key,content_hash AS hash FROM sync_state WHERE key=ANY(ARRAY['catalog','prices'])",
+        "SELECT content_hash AS hash FROM sync_state WHERE key='prices'",
         vec![],
     )
     .await?;
-    let catalog = rows
-        .iter()
-        .find(|row| row["key"] == "catalog")
-        .map(|row| db::string(row, "hash").to_owned())
-        .unwrap_or_default();
     let prices = rows
-        .iter()
-        .find(|row| row["key"] == "prices")
+        .first()
         .map(|row| db::string(row, "hash"))
         .unwrap_or("");
     let count = db::rows(

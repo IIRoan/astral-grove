@@ -13,6 +13,7 @@ use sea_orm::{ConnectionTrait, TransactionTrait};
 pub const SESSION_SECONDS: i64 = 90 * 86400;
 const SHORT_SESSION_SECONDS: i64 = 86400;
 const UPDATE_AGE_SECONDS: i64 = 86400;
+const SIGN_UP_TIME: std::time::Duration = std::time::Duration::from_millis(100);
 
 pub const USER_COLUMNS: &str = "id, name, email, email_verified AS \"emailVerified\", image, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS \"createdAt\", to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS \"updatedAt\"";
 
@@ -81,12 +82,24 @@ async fn find_session(state: &AppState, headers: &HeaderMap) -> Result<Option<Se
     let Some(token) = cookies::token(&state.config, headers) else {
         return Ok(None);
     };
-    let rows = db::rows(&state.db, "SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'emailVerified',u.email_verified,'image',u.image,'createdAt',to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'updatedAt',to_char(u.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) AS \"user\", jsonb_build_object('id',s.id,'userId',s.user_id,'token',s.token,'expiresAt',to_char(s.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'createdAt',to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'updatedAt',to_char(s.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'ipAddress',s.ip_address,'userAgent',s.user_agent) AS session FROM session s JOIN \"user\" u ON u.id=s.user_id WHERE s.token=$1 AND s.expires_at>now()", vec![token.into()]).await?;
-    rows.into_iter()
+    let rows = db::rows(&state.db, "SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'emailVerified',u.email_verified,'image',u.image,'createdAt',to_char(u.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'updatedAt',to_char(u.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')) AS \"user\", jsonb_build_object('id',s.id,'userId',s.user_id,'token',s.token,'expiresAt',to_char(s.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'createdAt',to_char(s.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'updatedAt',to_char(s.updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'),'ipAddress',s.ip_address,'userAgent',s.user_agent) AS session FROM session s JOIN \"user\" u ON u.id=s.user_id WHERE s.token=$1 AND s.expires_at>now()", vec![token.clone().into()]).await?;
+    let session = rows
+        .into_iter()
         .next()
-        .map(serde_json::from_value)
-        .transpose()
-        .map_err(AppError::from)
+        .map(serde_json::from_value::<SessionResponse>)
+        .transpose()?;
+    // The request limit runs before this query, so it relies on what earlier requests found here.
+    let mut confirmed = state.sessions.lock().await;
+    match &session {
+        Some(session) if !confirmed.contains(&token) => {
+            confirmed.insert(token, session.user.id.clone(), 0);
+        }
+        Some(_) => {}
+        None => {
+            confirmed.remove(&token);
+        }
+    }
+    Ok(session)
 }
 pub async fn create_session(
     state: &AppState,
@@ -157,6 +170,8 @@ pub async fn sign_up(
     let hash = password::hash(plain)
         .await
         .map_err(|_| AppError::internal())?;
+    // Creating an account takes more queries than finding one, so both answer after the same time.
+    let answer_at = tokio::time::Instant::now() + SIGN_UP_TIME;
     let user_id = id();
     let tx = state.db.begin().await?;
     super::otp::lock(&tx, &format!("user-email:{}", email.to_lowercase())).await?;
@@ -171,6 +186,7 @@ pub async fn sign_up(
         if state.config.email_enabled() {
             let now = db::iso(time::OffsetDateTime::now_utc());
             tx.commit().await?;
+            tokio::time::sleep_until(answer_at).await;
             return Ok((
                 User {
                     id: id(),
@@ -203,12 +219,13 @@ pub async fn sign_up(
     .await?;
     db::execute(&tx, "INSERT INTO account(id,account_id,provider_id,user_id,password) VALUES($1,$2,'credential',$2,$3)", vec![id().into(),user_id.into(),hash.into()]).await?;
     tx.commit().await?;
-    Ok((
-        find_user(state, email)
-            .await?
-            .ok_or_else(AppError::internal)?,
-        true,
-    ))
+    let user = find_user(state, email)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    if state.config.email_enabled() {
+        tokio::time::sleep_until(answer_at).await;
+    }
+    Ok((user, true))
 }
 pub async fn sign_in(
     state: &AppState,

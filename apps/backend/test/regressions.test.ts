@@ -11,9 +11,12 @@ import {
   CollectionShareStatusResponse,
   DeckDetailResponse,
   DeckListResponse,
+  FiltersResponse,
   PaLogicalCard,
   PricesListResponse,
   SyncStatusResponse,
+  lexicalRelevanceScore,
+  type CardListItem,
 } from '@riftbound/contracts';
 import sharp from 'sharp';
 import type { z } from 'zod';
@@ -159,6 +162,188 @@ test.each(['unit', 'legend', 'champion', 'rune', 'battlefield'])(
     ).toBe(true);
   }
 );
+const listCards = async (query: string) =>
+  CardsListResponse.parse(
+    await (await app.fetch(`/api/v1/cards?limit=100&${query}`)).json()
+  );
+test.each(['Rune Prison', 'Scrapyard Champion'])(
+  'a card named %s is found by name although the name contains a card type',
+  async (name) => {
+    const { data } = await listCards(`q=${encodeURIComponent(name)}`);
+    expect(data[0]?.name).toBe(name);
+  }
+);
+test('a chosen sort decides search results, then relevance; the default keeps relevance first', async () => {
+  const relevance = (card: CardListItem) => lexicalRelevanceScore(card, 'jinx');
+  const standard = (await listCards('q=jinx')).data;
+  expect(standard.map(relevance)).toEqual(
+    standard.map(relevance).sort((a, b) => a - b)
+  );
+  for (const dir of ['asc', 'desc'] as const) {
+    const sign = dir === 'asc' ? 1 : -1;
+    const costs = (await listCards(`q=jinx&sortBy=energy&dir=${dir}`)).data.map(
+      (card) => [card.energy, relevance(card)] as const
+    );
+    expect(new Set(costs.map(([energy]) => energy)).size).toBeGreaterThan(1);
+    expect(costs).toEqual(
+      [...costs].sort((a, b) => (a[0] - b[0]) * sign || a[1] - b[1])
+    );
+    const numbers = (
+      await listCards(`q=jinx&sortBy=variantNumber&dir=${dir}`)
+    ).data.map((card) => card.variantNumber);
+    expect(numbers).toEqual([...numbers].sort((a, b) => a.localeCompare(b) * sign));
+  }
+  const names = (await listCards('q=jinx&sortBy=name&dir=desc')).data.map(
+    (card) => card.name
+  );
+  expect(names).toEqual([...names].sort((a, b) => b.localeCompare(a)));
+});
+test.each(['', 'q=unit&'])(
+  'price sorting with "%s" lists cards without a price last in both directions',
+  async (prefix) => {
+    const prices = async (dir: string, page: number) => {
+      const list = await listCards(`${prefix}sortBy=price&dir=${dir}&page=${page}`);
+      return {
+        pages: list.meta.pagination.totalPages,
+        values: list.data.map((card) =>
+          Math.max(0, ...card.printings.map((row) => row.priceEur?.market ?? 0))
+        ),
+      };
+    };
+    for (const dir of ['asc', 'desc']) {
+      const first = await prices(dir, 1);
+      const last = await prices(dir, first.pages);
+      expect(first.values[0]).toBeGreaterThan(0);
+      expect(first.values).toEqual(
+        [...first.values].sort((a, b) => (dir === 'asc' ? a - b : b - a))
+      );
+      expect(last.values.at(-1)).toBe(0);
+    }
+  }
+);
+test('filter options and totals follow the local catalog without asking Piltover Archive', async () => {
+  const [seed] = await harness.sql<
+    { raw: { variants: Record<string, unknown>[] } & Record<string, unknown> }[]
+  >`SELECT upstream_raw AS raw FROM cards WHERE jsonb_array_length(upstream_raw->'variants')>0 LIMIT 1`;
+  if (!seed) throw new Error('Offline catalog has no cards');
+  const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
+  const code = `ZF${suffix}`;
+  const cardId = crypto.randomUUID();
+  const setId = crypto.randomUUID();
+  cardIds.push(cardId);
+  const variant = (number: string, change: Record<string, unknown>) => ({
+    ...seed.raw.variants[0],
+    id: crypto.randomUUID(),
+    variantNumber: `${code}-${number}`,
+    variantLabel: 'Standard',
+    variantType: `Kind ${suffix}`,
+    variantTypes: [`Kind ${suffix}`],
+    rarity: `Rarity ${suffix}`,
+    foilMode: 'both',
+    showInLibrary: true,
+    isCollectible: true,
+    cardmarketId: null,
+    tcgplayerId: null,
+    parentVariantId: null,
+    set: { id: setId, prefix: code, name: `Set ${suffix}` },
+    ...change,
+  });
+  const card = {
+    ...seed.raw,
+    id: cardId,
+    name: `Filter ${suffix}`,
+    type: `Type${suffix}`,
+    super: `Super${suffix}`,
+    variants: [
+      variant('001', {}),
+      variant('002', { foilMode: 'foil_only' }),
+      variant('003', { foilMode: 'foil_only', showInLibrary: false }),
+      variant('004', { foilMode: 'foil_only', isCollectible: false }),
+    ],
+  };
+  let requests = 0;
+  const upstream = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      requests++;
+      return new URL(request.url).pathname === '/v1/cards'
+        ? Response.json({
+            data: [],
+            pagination: { total: 0, limit: 1, page: 1, totalPages: 1, hasNext: false },
+          })
+        : Response.json(card);
+    },
+  });
+  const other = createHarness();
+  try {
+    const server = await other.startServer({ PA_BASE_URL: upstream.url.origin });
+    const filters = async () => {
+      const seen = requests;
+      const response = await server.fetch('/api/v1/filters');
+      expect(response.status).toBe(200);
+      expect(requests).toBe(seen);
+      return FiltersResponse.parse(await response.json());
+    };
+    const before = await filters();
+    const local =
+      await harness.sql`SELECT s.code,count(*) FILTER(WHERE v.is_collectible)::integer AS prints FROM variants v JOIN sets s ON s.id=v.set_id GROUP BY s.code`;
+    expect(before.data.sets.length).toBeGreaterThan(9);
+    for (const set of before.data.sets) {
+      expect(set.printCount).toBe(local.find((row) => row.code === set.code)?.prints);
+      expect(set.foilPrintCount).toBeLessThanOrEqual(set.printCount ?? 0);
+    }
+    // Options that were already known keep their place.
+    expect(before.data.sets[0]?.code).toBe('OGN');
+    expect(before.data.types.map((type) => type.name)).toContain('Legend');
+    expect(before.data.variants.map((type) => type.name)).toContain('Signed');
+
+    expect((await server.fetch(`/api/v1/cards/${code}-001`)).status).toBe(200);
+    const added = await filters();
+    expect(added.meta.catalogHash).not.toBe(before.meta.catalogHash);
+    expect(added.meta.variantCount).toBe(before.meta.variantCount + 4);
+    expect(added.data.sets.at(-1)).toEqual({
+      id: code.toLowerCase(),
+      code,
+      name: `Set ${suffix}`,
+      count: 3,
+      printCount: 3,
+      foilPrintCount: 2,
+    });
+    for (const [options, name] of [
+      [added.data.types, `Type${suffix}`],
+      [added.data.supertypes, `Super${suffix}`],
+      [added.data.rarities, `Rarity ${suffix}`],
+      [added.data.variants, `Kind ${suffix}`],
+    ] as const)
+      expect(options.find((option) => option.name === name)?.count).toBe(3);
+    const index = CatalogIndexResponse.parse(
+      await (await server.fetch('/api/v1/cards/index')).json()
+    );
+    expect(index.meta.catalogHash).toBe(added.meta.catalogHash);
+    expect(await filters()).toEqual(added);
+
+    await harness.sql`DELETE FROM card_colors WHERE card_id=${cardId}`;
+    await harness.sql`DELETE FROM variants WHERE card_id=${cardId}`;
+    await harness.sql`DELETE FROM cards WHERE id=${cardId}`;
+    const sync = await server.fetch('/api/v1/sync/catalog', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + server.config.ADMIN_SYNC_TOKEN },
+    });
+    expect(sync.status).toBe(200);
+    const removed = await filters();
+    expect(removed.data).toEqual(before.data);
+    expect(removed.meta.variantCount).toBe(before.meta.variantCount);
+    expect(removed.meta.catalogHash).toBe(before.meta.catalogHash);
+  } finally {
+    await other.stopServer();
+    upstream.stop(true);
+    await harness.sql`DELETE FROM card_colors WHERE card_id=${cardId}`;
+    await harness.sql`DELETE FROM variants WHERE card_id=${cardId}`;
+    await harness.sql`DELETE FROM cards WHERE id=${cardId}`;
+    await harness.sql`DELETE FROM sets WHERE id=${setId}`;
+  }
+});
 test('excludeBanned drops exactly the cards listed as isBanned', async () => {
   const list = async (query: string) =>
     CardsListResponse.parse(
