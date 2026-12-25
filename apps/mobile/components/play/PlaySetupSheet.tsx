@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/inline-list';
 import { Text } from '@/components/ui/text';
 import {
+  matchSeriesWinner,
   PLAY_FORMATS,
   type PlayFormatId,
   type ScoreTrackerState,
@@ -106,7 +107,7 @@ export function PlaySetupSheet({
                       accessibilityLabel={`${entry.label}. ${entry.description}`}
                       onPress={() => {
                         void hapticPress();
-                        onSelectFormat(entry.id);
+                        if (!selected) onSelectFormat(entry.id);
                         onOpenChange(false);
                       }}
                     >
@@ -134,7 +135,9 @@ export function PlaySetupSheet({
                     onOpenChange(false);
                   }}
                 >
-                  <ButtonText>Next game</ButtonText>
+                  <ButtonText>
+                    {matchSeriesWinner(state) ? 'New match' : 'Next game'}
+                  </ButtonText>
                 </Button>
               ) : null}
 

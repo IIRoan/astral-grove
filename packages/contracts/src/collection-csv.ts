@@ -1,4 +1,8 @@
-import { CollectionImportItemInput, type CardCondition } from './collection.js';
+import {
+  COLLECTION_IMPORT_MAX_QUANTITY,
+  CollectionImportItemInput,
+  type CardCondition,
+} from './collection.js';
 
 export const COLLECTION_CSV_HEADERS = [
   'Variant Number',
@@ -224,13 +228,17 @@ export function aggregateImportItems(
 
   for (const item of items) {
     const finish = item.isFoil === undefined ? 'auto' : item.isFoil ? 'foil' : 'std';
-    const key = `${item.variantNumber}|${item.condition}|${item.language}|${finish}`;
+    const key = `${item.variantNumber.toLowerCase()}|${item.condition}|${item.language}|${finish}`;
     const existing = merged.get(key);
     if (!existing) {
       merged.set(key, { ...item });
       continue;
     }
-    existing.quantity += item.quantity;
+    // Rows were checked one by one; a sum past the limit would reject the whole batch.
+    existing.quantity = Math.min(
+      existing.quantity + item.quantity,
+      COLLECTION_IMPORT_MAX_QUANTITY
+    );
     if (!existing.notes && item.notes) existing.notes = item.notes;
     if (!existing.gradeCompany && item.gradeCompany)
       existing.gradeCompany = item.gradeCompany;
@@ -334,7 +342,8 @@ export function parseCollectionCsv(content: string): {
   rows: CollectionCsvRow[];
   errors: CollectionImportRowError[];
 } {
-  const records = parseCsvRecords(content.trim());
+  // PostgreSQL text cannot hold NUL characters.
+  const records = parseCsvRecords(content.replaceAll('\0', '').trim());
   if (records.length === 0) {
     return { rows: [], errors: [] };
   }

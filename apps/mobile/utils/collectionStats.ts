@@ -1,5 +1,7 @@
+import type { CardListItem, FilterSnapshot } from '@riftbound/contracts';
 import type { ImageSourcePropType } from 'react-native';
 import type { CollectionEntry } from '@/services/collectionService';
+import { getCardPrintings } from '@/utils/variants';
 
 export type ApiSetRow = {
   code: string;
@@ -7,6 +9,8 @@ export type ApiSetRow = {
   count: number;
   /** Foil printings in the set when known from filters; defaults to `count`. */
   foilCount?: number;
+  /** Non-foil printings when known; defaults to `count` minus `foilCount`. */
+  nonFoilCount?: number;
 };
 
 export type SetCatalogOverlay = {
@@ -120,6 +124,45 @@ export function computeRarityBreakdown(
   }));
 }
 
+/** Server set list, with finishes counted from the stored catalog once it holds the whole set. */
+export function setRowsFromFilters(
+  sets: FilterSnapshot['sets'],
+  catalogItems: readonly CardListItem[]
+): ApiSetRow[] {
+  const finishesBySet = new Map<
+    string,
+    { all: Set<string>; standard: Set<string>; foil: Set<string> }
+  >();
+  for (const card of catalogItems) {
+    const finishes = finishesBySet.get(card.setCode) ?? {
+      all: new Set<string>(),
+      standard: new Set<string>(),
+      foil: new Set<string>(),
+    };
+    finishesBySet.set(card.setCode, finishes);
+    for (const { variantNumber, isFoil } of getCardPrintings(card)) {
+      finishes.all.add(variantNumber);
+      finishes[isFoil ? 'foil' : 'standard'].add(variantNumber);
+    }
+  }
+
+  return sets.map((set) => {
+    const code = set.code ?? set.id;
+    const count = set.printCount ?? set.count;
+    const finishes = finishesBySet.get(code);
+    return {
+      code,
+      name: set.name,
+      count,
+      ...(finishes && finishes.all.size >= count
+        ? { foilCount: finishes.foil.size, nonFoilCount: finishes.standard.size }
+        : set.foilPrintCount != null
+          ? { foilCount: set.foilPrintCount }
+          : {}),
+    };
+  });
+}
+
 /** Merge live PA set list with collection ownership and optional local artwork. */
 export function mergeSetStats(
   collection: CollectionEntry[],
@@ -151,7 +194,13 @@ export function mergeSetStats(
   const seen = new Set<string>();
   const merged: MergedSetStat[] = [];
 
-  const pushSet = (code: string, name: string, total: number, foilCount?: number) => {
+  const pushSet = (
+    code: string,
+    name: string,
+    total: number,
+    foilCount?: number,
+    nonFoilCount?: number
+  ) => {
     const catalog = resolveCatalogEntry(code);
     const stats = ownedBySet.get(code);
     const owned = stats?.variants.size ?? 0;
@@ -163,7 +212,7 @@ export function mergeSetStats(
     // When foil totals are unknown, keep a single shared denominator so bars stay comparable.
     const knownSplit = foilCount != null;
     const nonFoilTotal = knownSplit
-      ? Math.max(resolvedTotal - foilTotal, nonFoilOwned)
+      ? Math.max(nonFoilCount ?? resolvedTotal - foilTotal, nonFoilOwned)
       : resolvedTotal;
     const foilDenominator = knownSplit ? foilTotal : resolvedTotal;
 
@@ -184,7 +233,13 @@ export function mergeSetStats(
 
   for (const apiSet of apiSets) {
     seen.add(apiSet.code);
-    pushSet(apiSet.code, apiSet.name, apiSet.count, apiSet.foilCount);
+    pushSet(
+      apiSet.code,
+      apiSet.name,
+      apiSet.count,
+      apiSet.foilCount,
+      apiSet.nonFoilCount
+    );
   }
 
   for (const [code, stats] of ownedBySet) {

@@ -208,7 +208,7 @@ async fn delete_user(state: &AppState, user_id: &str) -> Result<()> {
     tx.commit().await?;
     Ok(())
 }
-async fn verify_password(
+pub(super) async fn verify_password(
     state: &AppState,
     user_id: &str,
     plain: &str,
@@ -271,6 +271,8 @@ pub async fn dispatch(
             if state.config.email_enabled() {
                 if created {
                     otp::send(state, &user.email, "email-verification").await?;
+                } else {
+                    otp::send_repeated(state, &user.email, field(input, "password")).await?;
                 }
                 Reply::json(json!({"token":null,"user":user}))
             } else {
@@ -298,7 +300,10 @@ pub async fn dispatch(
             {
                 Ok(user) => user,
                 Err(err) => {
-                    if err.body["code"] == "EMAIL_NOT_VERIFIED" {
+                    // The app signs in again to notice a used link, which must not void the mailed code.
+                    if err.body["code"] == "EMAIL_NOT_VERIFIED"
+                        && !otp::outstanding(state, field(input, "email")).await?
+                    {
                         quiet_limit(
                             otp::send(state, field(input, "email"), "email-verification").await,
                         )?;

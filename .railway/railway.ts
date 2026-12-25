@@ -38,6 +38,8 @@ export default defineRailway((ctx) => {
     healthcheckTimeout: 300,
     replicas: { [region]: 1 },
     deploy: {
+      // Railway kills the old server at once by default; mails and imports in progress need this time.
+      drainingSeconds: 30,
       restartPolicyMaxRetries: 3,
     },
     networking: { serviceDomains: { [domain]: { port: 7000 } } },

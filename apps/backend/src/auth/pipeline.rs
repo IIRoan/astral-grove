@@ -35,31 +35,50 @@ pub async fn apply(State(state): State<Arc<AppState>>, request: Request, next: N
         .map_or("/api/auth/unknown", |path| path.as_str())
         .trim_start_matches("/api/auth")
         .to_owned();
-    if let Some(retry) = limited(&state, &path, request.headers()).await {
-        let body = json!({"message":"Too many requests. Please try again later."});
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            [("x-retry-after", retry.to_string())],
-            Json(body),
-        )
-            .into_response();
-    }
-    match prepare(&state, &path, request).await {
-        Ok(request) => next.run(request).await,
-        Err(error) => error.into_response(),
-    }
-}
-async fn limited(state: &AppState, path: &str, headers: &HeaderMap) -> Option<u64> {
-    if state
+    let limited = !state
         .config
         .values
         .get("NODE_ENV")
-        .is_some_and(|mode| mode == "test")
-    {
-        return None;
-    }
+        .is_some_and(|mode| mode == "test");
     // Like Better Auth, requests without a trusted IP share client_ip's "unknown" per-path bucket.
-    let ip = crate::middleware::client_ip(headers);
+    let address = format!(
+        "{}:auth:{path}",
+        crate::middleware::client_ip(request.headers())
+    );
+    if limited && let Some(retry) = state.limits.check(address.clone(), 100, 10).await {
+        return too_many(retry);
+    }
+    let request = match prepare(&state, &path, request).await {
+        Ok(request) => request,
+        Err(error) => return error.into_response(),
+    };
+    if limited && let Some((account, max, window)) = guard(&state, &path, &address, &request) {
+        // Refused first, so hammering one account does not use up the address for everybody else.
+        if let Some(retry) = state.limits.rolling(account, max, window).await {
+            return too_many(retry);
+        }
+        let shared = format!("guarded:{address}");
+        if let Some(retry) = state.limits.check(shared, 30, 60).await {
+            return too_many(retry);
+        }
+    }
+    next.run(request).await
+}
+fn too_many(retry: u64) -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [("x-retry-after", retry.to_string())],
+        Json(json!({"message":"Too many requests. Please try again later."})),
+    )
+        .into_response()
+}
+/// The tight limit for attempts at one account from one address, on routes that can be used to guess.
+fn guard(
+    state: &AppState,
+    path: &str,
+    address: &str,
+    request: &Request,
+) -> Option<(String, u32, u64)> {
     let (max, window) = if path.contains("email-otp")
         || [
             "/request-password-reset",
@@ -79,12 +98,27 @@ async fn limited(state: &AppState, path: &str, headers: &HeaderMap) -> Option<u6
     {
         (3, 10)
     } else {
-        (100, 10)
+        return None;
     };
-    state
-        .limits
-        .rolling(format!("{ip}:auth:{path}"), max, window)
-        .await
+    // Signed-in routes go by session: an address in their body is the caller's choice, not the account.
+    let account = if [
+        "/change-password",
+        "/change-email",
+        "/email-otp/request-email-change",
+        "/email-otp/change-email",
+    ]
+    .contains(&path)
+    {
+        super::cookies::token(&state.config, request.headers())
+    } else {
+        request
+            .extensions()
+            .get::<AuthBody>()
+            .and_then(|body| body.0.as_ref()?["email"].as_str())
+            .map(str::to_lowercase)
+    };
+    let account = format!("{address}:{}", account.unwrap_or_default());
+    Some((account, max, window))
 }
 async fn prepare(state: &AppState, path: &str, request: Request) -> Result<Request> {
     let (mut parts, body) = request.into_parts();

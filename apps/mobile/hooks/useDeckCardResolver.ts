@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { CardDetail } from '@riftbound/contracts';
-import { api } from '@/src/api/client';
+import { api, ApiError } from '@/src/api/client';
 import {
   EMPTY_COLLECTION_BY_NAME,
   reuseCollectionByCardName,
@@ -16,8 +16,10 @@ async function fetchCardDetail(variantNumber: string): Promise<CardDetail | null
   try {
     const detail = await api.getCard(variantNumber);
     return detail.data;
-  } catch {
-    return null;
+  } catch (error) {
+    // Only a missing card is unresolved; a failed lookup must stop the import instead of dropping cards.
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
   }
 }
 
@@ -46,18 +48,31 @@ export async function resolveDeckCardByVariant(
   const cached = cardResolveCache.get(variantNumber);
   if (cached) return cached;
 
+  // Deck codes write a signed printing (`OGN-305*`) as `OGN-305s`.
+  const signed = variantNumber.replace(/(\d)s$/i, '$1*');
   let resolvedCode = variantNumber;
-  let detail = await fetchCardDetail(variantNumber);
-  if (!detail) {
-    // Deck codes can name a printing the catalog lacks (e.g. signature legend
-    // `OGN-305s`); retry with the base code so the identity slots still fill.
-    const base = deckCodeCardBase(variantNumber);
-    if (base !== variantNumber) {
-      detail = await fetchCardDetail(base);
-      resolvedCode = base;
+  let detail: CardDetail | null = null;
+  let failure: unknown;
+  // The base code still finds the card when the catalog lacks this printing or its lookup fails.
+  for (const code of new Set([
+    variantNumber,
+    signed,
+    deckCodeCardBase(variantNumber),
+  ])) {
+    try {
+      detail = await fetchCardDetail(code);
+    } catch (error) {
+      failure ??= error;
+    }
+    if (detail) {
+      resolvedCode = code;
+      break;
     }
   }
-  if (!detail) return null;
+  if (!detail) {
+    if (failure) throw failure;
+    return null;
+  }
 
   const deckCard = deckCardFromDetail(detail, resolvedCode);
   cardResolveCache.set(deckCard.name, deckCard);

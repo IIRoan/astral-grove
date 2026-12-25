@@ -52,20 +52,14 @@ describe('query contracts', () => {
   });
 
   test('applies collection adjust defaults and rejects invalid deltas', () => {
-    expect(CollectionAdjustRequest.parse({})).toMatchObject({
-      delta: 1,
-      condition: 'near_mint',
-      language: 'en',
-    });
+    // An omitted condition or language must stay omitted: it means "any stack".
+    expect(CollectionAdjustRequest.parse({})).toEqual({ delta: 1 });
     expect(() => CollectionAdjustRequest.parse({ delta: 0 })).toThrow();
     expect(() => CollectionAdjustRequest.parse({ delta: -1 })).toThrow();
   });
 
   test('parses collection delete query booleans', () => {
-    expect(CollectionDeleteQuery.parse({})).toMatchObject({
-      condition: 'near_mint',
-      language: 'en',
-    });
+    expect(CollectionDeleteQuery.parse({})).toEqual({});
     expect(CollectionDeleteQuery.parse({ isFoil: 'true' }).isFoil).toBe(true);
     expect(() => CollectionDeleteQuery.parse({ condition: 'pristine' })).toThrow();
   });

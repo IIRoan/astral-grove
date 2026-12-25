@@ -326,11 +326,13 @@ const getOverlayOpacityRange = (isDark: boolean) => {
 type BottomSheetAnimatedFooterProps = {
   animatedFooterPosition: SharedValue<number>;
   children: React.ReactNode;
+  onHeight: (height: number) => void;
 };
 
 const BottomSheetAnimatedFooter = ({
   animatedFooterPosition,
   children,
+  onHeight,
 }: BottomSheetAnimatedFooterProps) => {
   const { animatedKeyboardState, animatedLayoutState } = useBottomSheetInternal();
   const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
@@ -354,13 +356,14 @@ const BottomSheetAnimatedFooter = ({
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height;
 
+      onHeight(height);
       animatedLayoutState.modify((state) => {
         'worklet';
         state.footerHeight = height;
         return state;
       });
     },
-    [animatedLayoutState]
+    [animatedLayoutState, onHeight]
   );
 
   return (
@@ -789,10 +792,12 @@ export const BottomSheetContent = ({
     return () => cancelAnimationFrame(frame);
   }, [open, bottomSheetRef, enableDynamicSizing, defaultSnapIndex]);
 
+  const [footerHeight, setFooterHeight] = useState(0);
   const footerComponent = useCallback(
     (footerProps: { animatedFooterPosition: SharedValue<number> }) => (
       <BottomSheetAnimatedFooter
         animatedFooterPosition={footerProps.animatedFooterPosition}
+        onHeight={setFooterHeight}
       >
         {footer}
       </BottomSheetAnimatedFooter>
@@ -831,11 +836,15 @@ export const BottomSheetContent = ({
   ) : (
     <SheetView
       className={cn('bg-card-panel', className)}
-      enableFooterMarginAdjustment
+      enableFooterMarginAdjustment={Platform.OS !== 'web'}
       style={{ paddingBottom: footer ? 0 : bottom }}
     >
       {header}
       {body}
+      {/* Browsers measure without padding, so there an element keeps the footer off the body. */}
+      {footer && Platform.OS === 'web' ? (
+        <View style={{ height: footerHeight }} />
+      ) : null}
     </SheetView>
   );
 

@@ -32,7 +32,7 @@ import {
 import { cn } from '@/lib/utils';
 import { searchCatalogItems, sortCatalogItems } from '@/utils/catalogSearch';
 import { ownershipMapFromCollection } from '@/utils/collectionOwnership';
-import { mergeSetStats } from '@/utils/collectionStats';
+import { mergeSetStats, setRowsFromFilters } from '@/utils/collectionStats';
 import { FACTORY_RADIUS_CARD_CLASS } from '@/constants/factoryShape';
 
 function paramString(value: string | string[] | undefined): string {
@@ -55,14 +55,8 @@ export function CollectionSetMissingScreen() {
   const indexReady = catalogItems.length > 0;
 
   const apiSets = useMemo(
-    () =>
-      (filtersQuery.data?.sets ?? []).map((s) => ({
-        code: s.code ?? s.id,
-        name: s.name,
-        count: s.printCount ?? s.count,
-        ...(s.foilPrintCount != null ? { foilCount: s.foilPrintCount } : {}),
-      })),
-    [filtersQuery.data?.sets]
+    () => setRowsFromFilters(filtersQuery.data?.sets ?? [], catalogItems),
+    [filtersQuery.data?.sets, catalogItems]
   );
 
   const mergedSets = useMemo(
@@ -201,6 +195,15 @@ export function CollectionSetMissingScreen() {
     [isList, compact, collectionByVariant, displayItems.length, gridCellStyle]
   );
 
+  const owned = setStat?.owned ?? 0;
+  const total = setStat?.total ?? 0;
+  const missingCount = allMissing.length;
+  const missingLabel = `${missingCount.toLocaleString()} ${missingCount === 1 ? 'card' : 'cards'} missing`;
+  const subtitle =
+    total > 0
+      ? `${missingLabel} · ${owned.toLocaleString()}/${total.toLocaleString()} printings owned`
+      : missingLabel;
+
   const listEmpty = loading ? (
     <SearchSkeleton
       layout={view}
@@ -214,21 +217,19 @@ export function CollectionSetMissingScreen() {
       title="No missing cards match this search"
       description="Try a different name or variant number"
     />
+  ) : total > 0 && owned === total ? (
+    <SearchEmptyState
+      icon={CardsIcon}
+      title={`You've collected every printing in ${setName}`}
+      description="New printings will show up here when the catalog updates"
+    />
   ) : (
     <SearchEmptyState
       icon={CardsIcon}
-      title={`You've collected every card in ${setName}`}
-      description="New printings will show up here when the catalog updates"
+      title={`No cards missing in ${setName}`}
+      description="You own every card in at least one printing"
     />
   );
-
-  const owned = setStat?.owned ?? 0;
-  const total = setStat?.total ?? 0;
-  const missingCount = allMissing.length;
-  const subtitle =
-    total > 0
-      ? `${missingCount.toLocaleString()} missing · ${owned.toLocaleString()}/${total.toLocaleString()} collected`
-      : `${missingCount.toLocaleString()} missing`;
 
   return (
     <ScreenLayoutBody className="gap-3">

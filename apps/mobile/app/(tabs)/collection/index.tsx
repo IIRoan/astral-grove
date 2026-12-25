@@ -18,7 +18,9 @@ import { ScreenLayout } from '@/components/shell/ScreenLayout';
 import { Text } from '@/components/ui/text';
 import { Button, ButtonText } from '@/components/ui/button';
 import { useMobileLayout } from '@/hooks/useBreakpoint';
+import { getCatalogIndexItems, useCatalogIndex } from '@/hooks/useCatalogIndex';
 import { useCollection } from '@/hooks/useCollection';
+import { useCollectionImportExport } from '@/hooks/useCollectionImportExport';
 import { useCollectionInsights } from '@/hooks/useCollectionInsights';
 import { useFiltersData } from '@/hooks/useFiltersData';
 import { getSetCatalogEntry } from '@/constants/setCatalog';
@@ -28,6 +30,7 @@ import {
   computeRarityBreakdown,
   countUniqueCardNames,
   mergeSetStats,
+  setRowsFromFilters,
   sumCollectionCopies,
 } from '@/utils/collectionStats';
 
@@ -45,20 +48,17 @@ function CollectionScreenBody() {
 
   const { data: collection = [], isLoading } = useCollection();
   const filtersQuery = useFiltersData();
-  const insightsQuery = useCollectionInsights(collection);
+  const catalogItems = getCatalogIndexItems(useCatalogIndex().data);
+  const insights = useCollectionInsights(collection);
+  // Shared by the toolbar that starts a transfer and the status that reports it.
+  const transfer = useCollectionImportExport();
 
   const totalCopies = useMemo(() => sumCollectionCopies(collection), [collection]);
   const uniqueCards = useMemo(() => countUniqueCardNames(collection), [collection]);
 
   const apiSets = useMemo(
-    () =>
-      (filtersQuery.data?.sets ?? []).map((s) => ({
-        code: s.code ?? s.id,
-        name: s.name,
-        count: s.printCount ?? s.count,
-        ...(s.foilPrintCount != null ? { foilCount: s.foilPrintCount } : {}),
-      })),
-    [filtersQuery.data?.sets]
+    () => setRowsFromFilters(filtersQuery.data?.sets ?? [], catalogItems),
+    [filtersQuery.data?.sets, catalogItems]
   );
   const apiTypes = useMemo(
     () => filtersQuery.data?.types ?? [],
@@ -95,11 +95,12 @@ function CollectionScreenBody() {
   );
 
   const completion = catalogCardTotal > 0 ? (uniqueCards / catalogCardTotal) * 100 : 0;
-  const estimatedValue = insightsQuery.data?.estimatedValue ?? 0;
   const valueLabel =
-    insightsQuery.isLoading && collection.length > 0
-      ? '…'
-      : `€${estimatedValue.toFixed(2)}`;
+    insights.estimatedValue != null
+      ? `€${insights.estimatedValue.toFixed(2)}`
+      : insights.isLoading
+        ? '…'
+        : '—';
 
   return (
     <View className="pb-6">
@@ -116,9 +117,9 @@ function CollectionScreenBody() {
               {totalCopies.toLocaleString()} cards · {valueLabel} estimated value
             </Text>
           </View>
-          <CollectionImportExportToolbar disabled={isLoading} />
+          <CollectionImportExportToolbar transfer={transfer} disabled={isLoading} />
         </View>
-        <CollectionImportExportStatus disabled={isLoading} />
+        <CollectionImportExportStatus transfer={transfer} />
       </View>
 
       <View className="mb-8">

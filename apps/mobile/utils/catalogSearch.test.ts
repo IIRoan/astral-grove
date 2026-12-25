@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { CardListItem } from '@riftbound/contracts';
-import { DEFAULT_CATALOG_SORT } from '@/constants/catalogSort';
+import { DEFAULT_CATALOG_SORT, type CatalogSort } from '@/constants/catalogSort';
 import {
   featuredCatalogItems,
   searchCatalogItems,
@@ -573,12 +573,12 @@ describe('catalogSearch', () => {
     ).toEqual(['Zeta Pricey', 'Jinx Rebel']);
   });
 
-  test('sortCatalogItems orders by price low to high', () => {
+  test('sortCatalogItems orders by price low to high with unpriced cards last', () => {
     expect(
       sortCatalogItems(catalog, { sortBy: 'price', dir: 'asc' }).map(
         (card) => card.name
       )
-    ).toEqual(['Ekko Recurve', 'Vi Destructive', 'Jinx Rebel']);
+    ).toEqual(['Vi Destructive', 'Jinx Rebel', 'Ekko Recurve']);
   });
 
   test('searchCatalogItems sorts matches by price across the full result set', () => {
@@ -605,6 +605,82 @@ describe('catalogSearch', () => {
     const elapsed = performance.now() - start;
     expect(results[0]?.name).toBe('Stagazer');
     expect(elapsed).toBeLessThan(250);
+  });
+});
+
+describe('chosen sort in search results', () => {
+  const named = (name: string, variantNumber: string, energy: number) =>
+    ({
+      ...vi,
+      cardId: variantNumber,
+      name,
+      variantNumber,
+      energy,
+      printings: [{ ...vi.printings[0]!, variantNumber }],
+    }) satisfies CardListItem;
+  // Relevance for "vi": exact word, then prefix, then substring.
+  const exact = named('Vi Destructive', 'OGN-003', 2);
+  const prefix = named('Viktor Herald', 'OGN-001', 5);
+  const inside = named('Sivir Mistress', 'OGN-002', 2);
+  const search = (sort: CatalogSort) =>
+    searchCatalogItems([inside, prefix, exact], 'vi', sort).map((card) => card.name);
+
+  test('the default sort ranks by relevance', () => {
+    expect(search(DEFAULT_CATALOG_SORT)).toEqual([
+      'Vi Destructive',
+      'Viktor Herald',
+      'Sivir Mistress',
+    ]);
+  });
+
+  test('any other sort decides before relevance', () => {
+    expect(search({ sortBy: 'name', dir: 'desc' })).toEqual([
+      'Viktor Herald',
+      'Vi Destructive',
+      'Sivir Mistress',
+    ]);
+    expect(search({ sortBy: 'variantNumber', dir: 'asc' })).toEqual([
+      'Viktor Herald',
+      'Sivir Mistress',
+      'Vi Destructive',
+    ]);
+    expect(search({ sortBy: 'energy', dir: 'desc' })[0]).toBe('Viktor Herald');
+  });
+
+  test('ties fall back to relevance', () => {
+    expect(search({ sortBy: 'energy', dir: 'asc' })).toEqual([
+      'Vi Destructive',
+      'Sivir Mistress',
+      'Viktor Herald',
+    ]);
+    expect(search({ sortBy: 'price', dir: 'asc' })).toEqual([
+      'Vi Destructive',
+      'Viktor Herald',
+      'Sivir Mistress',
+    ]);
+  });
+
+  test('cards without a price come last in both directions', () => {
+    for (const dir of ['asc', 'desc'] as const) {
+      expect(
+        searchCatalogItems(catalog, 'o', { sortBy: 'price', dir }).at(-1)?.name
+      ).toBe('Ekko Recurve');
+    }
+  });
+
+  test('each match is scored once, however many cards match', () => {
+    let reads = 0;
+    const pool = Array.from({ length: 512 }, (_, i) => {
+      const card = named(`Vi ${String((i * 7919) % 512)}`, `OGN-${String(i)}`, 1);
+      return Object.defineProperty(card, 'type', {
+        get: () => {
+          reads += 1;
+          return 'Unit';
+        },
+      });
+    });
+    expect(searchCatalogItems(pool, 'vi', DEFAULT_CATALOG_SORT)).toHaveLength(512);
+    expect(reads / pool.length).toBeLessThan(8);
   });
 });
 

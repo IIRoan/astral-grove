@@ -406,19 +406,8 @@ fn make_collection_adjust_request() -> z::Schema {
                 .optional()
                 .default(serde_json::json!(1)),
         ),
-        (
-            "condition",
-            schema("CardCondition")
-                .optional()
-                .default(serde_json::json!("near_mint")),
-        ),
-        (
-            "language",
-            z::string()
-                .max(16)
-                .optional()
-                .default(serde_json::json!("en")),
-        ),
+        ("condition", schema("CardCondition").optional()),
+        ("language", z::string().max(16).optional()),
         ("isFoil", z::boolean().optional()),
     ])
 }
@@ -550,19 +539,8 @@ fn make_collection_batch_sync_response() -> z::Schema {
 
 fn make_collection_delete_query() -> z::Schema {
     z::object([
-        (
-            "condition",
-            schema("CardCondition")
-                .optional()
-                .default(serde_json::json!("near_mint")),
-        ),
-        (
-            "language",
-            z::string()
-                .max(16)
-                .optional()
-                .default(serde_json::json!("en")),
-        ),
+        ("condition", schema("CardCondition").optional()),
+        ("language", z::string().max(16).optional()),
         ("isFoil", schema("QueryBooleanString").optional()),
     ])
 }
@@ -932,18 +910,9 @@ fn make_collection_share_status_response() -> z::Schema {
 fn make_collection_upsert_request() -> z::Schema {
     z::object([
         ("variantNumber", z::string().min(1)),
-        (
-            "quantity",
-            z::number().int().gte(0.0).default(serde_json::json!(1)),
-        ),
-        (
-            "condition",
-            schema("CardCondition").default(serde_json::json!("near_mint")),
-        ),
-        (
-            "language",
-            z::string().max(16).default(serde_json::json!("en")),
-        ),
+        ("quantity", z::number().int().gte(0.0)),
+        ("condition", schema("CardCondition").optional()),
+        ("language", z::string().max(16).optional()),
         ("isFoil", z::boolean().optional()),
         ("notes", z::string().max(2000).nullable().optional()),
         ("isGraded", z::boolean().optional()),
@@ -2273,7 +2242,7 @@ pub const NAMES: &[&str] = &[
 pub fn collection_import_item() -> z::Schema {
     z::object([
         ("variantNumber", z::string().min(1)),
-        ("quantity", z::number().int().gt(0.0)),
+        ("quantity", z::number().int().gt(0.0).lte(1_000_000.0)),
         (
             "condition",
             schema("CardCondition").default(serde_json::json!("near_mint")),

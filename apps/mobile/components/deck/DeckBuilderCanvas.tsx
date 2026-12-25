@@ -39,6 +39,8 @@ const WORKSPACE_SIZES = {
 
 interface DeckBuilderCanvasProps {
   deck: DeckState;
+  /** Whether the server has confirmed this copy, so an automatic edit cannot save an outdated deck. */
+  deckConfirmed: boolean;
   permanentReadOnly?: boolean;
   editing?: boolean;
   ioMode: IoMode | null;
@@ -59,6 +61,7 @@ interface DeckBuilderCanvasProps {
 
 export function DeckBuilderCanvas({
   deck,
+  deckConfirmed,
   permanentReadOnly = false,
   editing = false,
   ioMode,
@@ -100,6 +103,7 @@ export function DeckBuilderCanvas({
 
   const runeSeedKey =
     !readOnly &&
+    deckConfirmed &&
     deck.format !== 'pre-rift' &&
     deck.legend != null &&
     deck.runes.size === 0 &&

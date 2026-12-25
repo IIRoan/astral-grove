@@ -102,6 +102,29 @@ pub async fn discard<C: ConnectionTrait>(connection: &C, identifier: &str) -> Re
     Ok(())
 }
 pub async fn send(state: &Arc<AppState>, address: &str, kind: &str) -> Result<Value> {
+    issue(state, address, kind, None).await
+}
+/// A sign-up for an address that already has an account; the response cannot tell it from a new one.
+pub async fn send_repeated(state: &Arc<AppState>, address: &str, password: &str) -> Result<Value> {
+    issue(state, address, "email-verification", Some(password.into())).await
+}
+/// A code that was mailed and still works, so signing in again must not replace it.
+pub async fn outstanding(state: &AppState, address: &str) -> Result<bool> {
+    let identifier = format!("email-verification-otp-{}", address.to_lowercase());
+    Ok(!db::rows(
+        &state.db,
+        "SELECT 1 AS found FROM verification WHERE identifier=$1 AND expires_at>now()",
+        vec![identifier.into()],
+    )
+    .await?
+    .is_empty())
+}
+async fn issue(
+    state: &Arc<AppState>,
+    address: &str,
+    kind: &str,
+    repeated: Option<String>,
+) -> Result<Value> {
     let address = validate_email(address)?;
     public_kind(kind)?;
     let otp = format!("{:06}", rand::rng().random_range(0_u32..1_000_000));
@@ -112,8 +135,23 @@ pub async fn send(state: &Arc<AppState>, address: &str, kind: &str) -> Result<Va
     store(state, &identifier, &format!("{otp}:0"), 300).await?;
     let worker = state.clone();
     email::detach(state, async move {
-        if service::find_user(&worker, &address).await?.is_none() {
+        let Some(user) = service::find_user(&worker, &address).await? else {
             return Ok(());
+        };
+        // A code activates the password set by the first sign-up, so only that same password may get one.
+        if let Some(password) = repeated
+            && (user.email_verified
+                || super::core::verify_password(&worker, &user.id, &password, true)
+                    .await
+                    .is_err())
+        {
+            db::execute(
+                &worker.db,
+                "DELETE FROM verification WHERE identifier=$1 AND split_part(value,':',1)=$2",
+                vec![identifier.into(), otp.into()],
+            )
+            .await?;
+            return email::send(&worker, &address, email::account_exists()).await;
         }
         let link = service::random_token();
         store(&worker, &link_identifier(&link), &address, 3600).await?;

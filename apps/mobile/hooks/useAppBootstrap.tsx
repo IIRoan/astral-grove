@@ -14,6 +14,8 @@ import {
   bootstrapSignedInUser,
   type BootstrapPhase,
 } from '@/services/appBootstrapService';
+import { forgetEndedAccount, saveWaitingDeckEdits } from '@/services/accountSession';
+import { authClient } from '@/src/lib/auth-client';
 
 export type BootstrapPhaseStatus = 'pending' | 'running' | 'done' | 'error';
 
@@ -42,6 +44,10 @@ function useAppBootstrapController(signedInUserId: string | null): AppBootstrapS
   const [phases, setPhases] = useState(initialPhaseState);
   const coldStartStarted = useRef(false);
   const bootstrappedUserId = useRef<string | null>(null);
+  const forgetting = useRef(Promise.resolve());
+  const { data: session, error, isPending } = authClient.useSession();
+  // Only the server's word ends a session: a failed or running check proves nothing.
+  const sessionEnded = !isPending && !session && (!error || error.status === 401);
 
   const markPhase = useCallback(
     (phase: BootstrapPhase, status: BootstrapPhaseStatus) => {
@@ -68,6 +74,11 @@ function useAppBootstrapController(signedInUserId: string | null): AppBootstrapS
   }, [isRestoring, queryClient, markPhase]);
 
   useEffect(() => {
+    if (isRestoring || !sessionEnded) return;
+    forgetting.current = forgetEndedAccount(queryClient).catch(() => undefined);
+  }, [isRestoring, sessionEnded, queryClient]);
+
+  useEffect(() => {
     if (isRestoring) return;
 
     if (!signedInUserId) {
@@ -84,9 +95,14 @@ function useAppBootstrapController(signedInUserId: string | null): AppBootstrapS
     void (async () => {
       markPhase('user', 'running');
       try {
+        await forgetting.current;
         await bootstrapSignedInUser(queryClient, {
           userId: signedInUserId,
-          onPhaseComplete: (phase) => markPhase(phase, 'done'),
+          onPhaseComplete: (phase) => {
+            markPhase(phase, 'done');
+            // The owned decks are loaded by now; edits that outlived the last session go out.
+            if (phase === 'deferred') void saveWaitingDeckEdits(queryClient);
+          },
         });
       } catch {
         markPhase('user', 'error');

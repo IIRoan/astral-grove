@@ -2,11 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import type { Query } from '@tanstack/react-query';
 import type { Persister } from '@tanstack/react-query-persist-client';
-import {
-  catalogQueryKeys,
-  collectionQueryKeys,
-  wishlistQueryKeys,
-} from '@/src/api/queryKeys';
+import { catalogQueryKeys, collectionQueryKeys } from '@/src/api/queryKeys';
 
 export const QUERY_PERSIST_KEY = 'astral-grove-react-query-v1';
 /** Keep restored queries warm for a full day. */
@@ -16,7 +12,6 @@ const PERSISTABLE_ROOTS = new Set<string>([
   catalogQueryKeys.meta[0],
   catalogQueryKeys.filters[0],
   collectionQueryKeys.all[0],
-  wishlistQueryKeys.all[0],
 ]);
 
 /** Persist JSON-safe high-value caches only — skip catalog index, decks Maps, infinite pages, card-detail floods. */
@@ -26,9 +21,8 @@ export function shouldPersistQuery(query: Pick<Query, 'queryKey' | 'state'>): bo
   if (typeof root !== 'string' || !PERSISTABLE_ROOTS.has(root)) return false;
   // Catalog index is persisted by catalogIndexService — avoid doubling disk.
   if (root === 'catalog' && query.queryKey[1] === 'index') return false;
-  if (root === 'collection' && query.queryKey[1] === 'recent-adds') return false;
-  // Price history charts can be large; list membership is enough at boot.
-  if (root === 'wishlist' && query.queryKey[1] === 'prices') return false;
+  // The list has its own disk copy; this one is written late and could restore an old count as fresh.
+  if (root === 'collection') return query.queryKey[1] === 'share';
   return true;
 }
 

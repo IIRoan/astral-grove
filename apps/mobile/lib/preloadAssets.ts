@@ -5,8 +5,8 @@ import { allFilterPanelIconSources } from '@/constants/gameAssets';
 import { SET_CATALOG } from '@/constants/setCatalog';
 import { markSessionImageLoaded } from '@/lib/imageSessionCache';
 
-/** Auth wallpapers + filter icons — needed before AuthGate / Cards filters paint. */
-const CRITICAL_LOCAL_ASSETS: number[] = [
+/** Shown on the sign-in screen only. */
+const SIGN_IN_WALLPAPERS: number[] = [
   require('@/assets/wallpapers/wallpaper.jpg'),
   require('@/assets/wallpapers/wallpaper2.jpg'),
 ];
@@ -63,10 +63,14 @@ async function loadAndWarmLocalModules(modules: number[]): Promise<void> {
   }
 }
 
-/** Cache bundled assets before first paint so auth + filter icons are instant. */
-export async function preloadCriticalLocalAssets(): Promise<void> {
+/** Cache bundled assets before first paint so the sign-in artwork and filter icons are instant. */
+export async function preloadCriticalLocalAssets({
+  signedIn,
+}: {
+  signedIn: boolean;
+}): Promise<void> {
   await loadAndWarmLocalModules([
-    ...CRITICAL_LOCAL_ASSETS,
+    ...(signedIn ? [] : SIGN_IN_WALLPAPERS),
     ...moduleIdsFromSources(allFilterPanelIconSources()),
   ]);
 }

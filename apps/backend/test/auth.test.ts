@@ -637,14 +637,16 @@ describe('authentication', () => {
       expect(synthetic.user.emailVerified).toBe(false);
       expect(synthetic.user.name).toBe('Synthetic name');
       expect(synthetic.user.id).not.toBe(user.user.id);
-      expect(mail.messages.length).toBe(mails);
+      const exists = await text(mails + 1);
+      expect(exists).toContain('already has an account');
+      expect(exists).not.toMatch(/\d{6}|https?:|token/);
 
       const requested = await server.fetch(
         '/api/auth/request-password-reset',
         json({ email: user.email, redirectTo: 'http://localhost:7001/reset-password' })
       );
       expect(requested.status).toBe(200);
-      const resetToken = (await text(mails + 1)).match(/[?&]token=([^&\s]+)/)?.[1];
+      const resetToken = (await text(mails + 2)).match(/[?&]token=([^&\s]+)/)?.[1];
       expect(resetToken).toBeDefined();
       const staleToken = `stale-${stamp}`;
       await sql`INSERT INTO verification(id,identifier,value,expires_at) VALUES(${crypto.randomUUID()},${`reset-password:${staleToken}`},${user.user.id},now()+interval '1 hour')`;
@@ -690,7 +692,7 @@ describe('authentication', () => {
           )
         ).status
       ).toBe(200);
-      const change = (await text(mails + 2)).match(/Verification code: (\d{6})/)?.[1];
+      const change = (await text(mails + 3)).match(/Verification code: (\d{6})/)?.[1];
       expect(
         (
           await server.fetch(

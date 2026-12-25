@@ -120,29 +120,14 @@ export async function remoteRemoveFromCollection(
   });
 }
 
-export async function remoteSetCollectionQuantity(
-  variantNumber: string,
-  quantity: number,
-  isFoil?: boolean
-): Promise<void> {
-  await authedFetch(`/api/v1/collection/${encodeURIComponent(variantNumber)}`, {
-    method: 'PUT',
-    body: {
-      variantNumber,
-      quantity,
-      ...(isFoil === undefined ? {} : { isFoil }),
-    },
-  });
-}
-
 export async function remoteDeleteFromCollection(
   variantNumber: string,
-  isFoil?: boolean
+  isFoil: boolean
 ): Promise<void> {
-  const query = isFoil === undefined ? '' : `?isFoil=${isFoil ? 'true' : 'false'}`;
-  await authedFetch(`/api/v1/collection/${encodeURIComponent(variantNumber)}${query}`, {
-    method: 'DELETE',
-  });
+  await authedFetch(
+    `/api/v1/collection/${encodeURIComponent(variantNumber)}?isFoil=${String(isFoil)}`,
+    { method: 'DELETE' }
+  );
 }
 
 export async function remoteBatchSyncCollection(

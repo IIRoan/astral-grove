@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import type { CardListItem } from '@riftbound/contracts';
 import type { CollectionEntry } from '@/services/collectionService';
 import {
   catalogCardTotalFromTypes,
@@ -7,6 +8,7 @@ import {
   countUniqueCardNames,
   countUniqueVariants,
   mergeSetStats,
+  setRowsFromFilters,
   sumCollectionCopies,
 } from './collectionStats';
 
@@ -181,5 +183,45 @@ describe('collectionStats', () => {
       nonFoilTotal: 372,
       foilTotal: 172,
     });
+  });
+
+  const both = (variantNumber: string) =>
+    ({
+      setCode: 'VEN',
+      printings: [
+        { variantNumber, isFoil: false },
+        { variantNumber, isFoil: true },
+      ],
+    }) as CardListItem;
+  const foilOnly = (variantNumber: string) =>
+    ({ setCode: 'VEN', printings: [{ variantNumber, isFoil: true }] }) as CardListItem;
+  const venSet = { id: 'ven', code: 'VEN', name: 'Vendetta', count: 3 };
+  const venFoils = [
+    entry({ variantNumber: 'VEN-001', name: 'A', setCode: 'VEN', isFoil: true }),
+    entry({ variantNumber: 'VEN-002', name: 'B', setCode: 'VEN', isFoil: true }),
+  ];
+
+  it('counts both finishes of a printing from the stored catalog', () => {
+    const rows = setRowsFromFilters(
+      [{ ...venSet, printCount: 3, foilPrintCount: 1 }],
+      [both('VEN-001'), both('VEN-002'), foilOnly('VEN-003')]
+    );
+
+    expect(mergeSetStats(venFoils, rows)[0]).toMatchObject({
+      total: 3,
+      nonFoilTotal: 2,
+      foilOwned: 2,
+      foilTotal: 3,
+    });
+  });
+
+  it('keeps the server totals until the stored catalog has the whole set', () => {
+    const sets = [{ ...venSet, printCount: 3, foilPrintCount: 1 }];
+
+    for (const items of [[], [both('VEN-001')]]) {
+      expect(setRowsFromFilters(sets, items)).toEqual([
+        { code: 'VEN', name: 'Vendetta', count: 3, foilCount: 1 },
+      ]);
+    }
   });
 });

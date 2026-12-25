@@ -6,10 +6,18 @@ const getCard = mock(async (variantNumber: string) => {
   if (variantNumber === 'OGN-305') {
     return { data: legendDetail };
   }
-  throw new Error(`Piltover Archive API 404: /v1/cards/${variantNumber}`);
+  if (variantNumber === 'RAD-169*') return { data: signedDetail };
+  // The API fails on a code it can only look up at Piltover Archive while that site is down.
+  throw new ApiError(/503|b$/.test(variantNumber) ? 503 : 404);
 });
 
-mock.module('@/src/api/client', () => ({ api: { getCard } }));
+class ApiError extends Error {
+  constructor(readonly status: number) {
+    super(`Request failed (${String(status)})`);
+  }
+}
+
+mock.module('@/src/api/client', () => ({ api: { getCard }, ApiError }));
 
 const { resolveDeckCardByVariant } = await import('@/hooks/useDeckCardResolver');
 
@@ -39,6 +47,13 @@ const legendDetail = {
   ],
 } as unknown as CardDetail;
 
+const signedDetail = {
+  ...legendDetail,
+  id: 'signed-id',
+  name: 'Ziggs, Hexplosives Expert',
+  variants: [{ ...legendDetail.variants[0], variantNumber: 'RAD-169*' }],
+} as unknown as CardDetail;
+
 describe('resolveDeckCardByVariant', () => {
   test('falls back to the base card code when the exact variant 404s', async () => {
     const card = await resolveDeckCardByVariant('OGN-305s');
@@ -49,6 +64,22 @@ describe('resolveDeckCardByVariant', () => {
     expect(card?.variantNumber).toBe('OGN-305');
     expect(getCard).toHaveBeenCalledWith('OGN-305s');
     expect(getCard).toHaveBeenCalledWith('OGN-305');
+  });
+
+  test('falls back to the base card code when looking up the exact variant fails', async () => {
+    expect((await resolveDeckCardByVariant('OGN-305b'))?.variantNumber).toBe('OGN-305');
+  });
+
+  test('a failed lookup rejects instead of looking like an unknown card', async () => {
+    await expect(resolveDeckCardByVariant('OGN-503')).rejects.toThrow('503');
+    await expect(resolveDeckCardByVariant('ZZZ-999b')).rejects.toThrow('503');
+  });
+
+  test('a signed printing in a deck code resolves to that printing', async () => {
+    // Deck codes write `RAD-169*` as `RAD-169s`; this card has no unsigned printing.
+    const card = await resolveDeckCardByVariant('RAD-169s');
+    expect(card?.name).toBe('Ziggs, Hexplosives Expert');
+    expect(card?.variantNumber).toBe('RAD-169*');
   });
 
   test('returns null when neither the variant nor the base resolve', async () => {

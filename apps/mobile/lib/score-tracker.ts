@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** Riftbound table scoreboard — VP + XP for live play. */
 
 export const PLAY_FORMATS = [
@@ -47,6 +49,9 @@ export const PLAY_FORMATS = [
     trackMatchWins: false,
   },
 ] as const;
+
+/** Best of three. */
+export const MATCH_WINS_NEEDED = 2;
 
 export type PlayFormatId = (typeof PLAY_FORMATS)[number]['id'];
 
@@ -175,6 +180,44 @@ function withWinners(state: ScoreTrackerState): ScoreTrackerState {
   return { ...state, ...evaluateWinners(state) };
 }
 
+const SavedGame = z.object({
+  format: z.string(),
+  winnerSeatId: z.string().nullable(),
+  winnerTeam: z.enum(['a', 'b']).nullable(),
+  seats: z.array(
+    z.object({
+      legend: z
+        .object({
+          name: z.string(),
+          variantNumber: z.string(),
+          variantLabel: z.string().optional(),
+          imageUrl: z.string().nullish(),
+        })
+        .nullable(),
+      points: z.number().int().min(0),
+      xp: z.number().int().min(0),
+      matchWins: z.number().int().min(0),
+    })
+  ),
+});
+
+/** Rebuild a stored game; null when it is not one this version can continue. */
+export function parseScoreTrackerState(value: unknown): ScoreTrackerState | null {
+  const saved = SavedGame.safeParse(value);
+  if (!saved.success) return null;
+  const { format: savedFormat, seats, winnerSeatId, winnerTeam } = saved.data;
+  const format = PLAY_FORMATS.find((entry) => entry.id === savedFormat);
+  if (!format || seats.length !== format.playerCount) return null;
+
+  const fresh = createScoreTrackerState(format.id);
+  return withWinners({
+    ...fresh,
+    winnerSeatId,
+    winnerTeam,
+    seats: fresh.seats.map((seat, index) => ({ ...seat, ...seats[index] })),
+  });
+}
+
 export function setPlayFormat(
   _state: ScoreTrackerState,
   formatId: PlayFormatId
@@ -246,16 +289,22 @@ export function resetGame(state: ScoreTrackerState): ScoreTrackerState {
   });
 }
 
-/** After a Match (Bo3) game win, credit the winner and clear VP/XP; no-op if no winner / non-match format. */
+/** Games won in this match, counting the current game once it is won. */
+export function gamesWon(seat: SeatState, wonCurrentGame: boolean): number {
+  return seat.matchWins + (wonCurrentGame ? 1 : 0);
+}
+
+/** After a Match (Bo3) game win, credit the winner and clear VP/XP; a finished match starts over. No-op if no winner / non-match format. */
 export function advanceMatchGame(state: ScoreTrackerState): ScoreTrackerState {
   const format = getPlayFormat(state.format);
   if (!format.trackMatchWins || !state.winnerSeatId) return state;
 
+  const matchOver = matchSeriesWinner(state) !== null;
   const seats = state.seats.map((seat) => ({
     ...seat,
     points: 0,
     xp: 0,
-    matchWins: seat.id === state.winnerSeatId ? seat.matchWins + 1 : seat.matchWins,
+    matchWins: matchOver ? 0 : gamesWon(seat, seat.id === state.winnerSeatId),
   }));
 
   return {
@@ -269,6 +318,8 @@ export function advanceMatchGame(state: ScoreTrackerState): ScoreTrackerState {
 export function matchSeriesWinner(state: ScoreTrackerState): string | null {
   const format = getPlayFormat(state.format);
   if (!format.trackMatchWins) return null;
-  const champ = state.seats.find((seat) => seat.matchWins >= 2);
+  const champ = state.seats.find(
+    (seat) => gamesWon(seat, seat.id === state.winnerSeatId) >= MATCH_WINS_NEEDED
+  );
   return champ?.id ?? null;
 }

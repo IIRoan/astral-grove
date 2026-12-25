@@ -115,16 +115,16 @@ export function DeckValidationMenu({
               <Text className={cn('text-[12px] font-normal', tone.ink)}>
                 {headline.label}
               </Text>
-            ) : (
+            ) : headline.issueCount > 0 ? (
               <Text
                 className={cn(
                   'font-mono text-[12px] font-normal tabular-nums',
                   tone.ink
                 )}
               >
-                {messages.length}
+                {headline.issueCount}
               </Text>
-            )}
+            ) : null}
             <ThemedIcon
               icon={open ? ChevronUpIcon : ChevronDownIcon}
               size={14}
@@ -146,9 +146,11 @@ export function DeckValidationMenu({
               <Text className="text-[13px] font-normal text-foreground">
                 {headline.label}
               </Text>
-              <Text className="mt-0.5 text-[12px] text-muted-foreground">
-                Fix these before the list is tournament-ready.
-              </Text>
+              {headline.needsFixing ? (
+                <Text className="mt-0.5 text-[12px] text-muted-foreground">
+                  Fix these before the list is tournament-ready.
+                </Text>
+              ) : null}
             </View>
 
             <View className="py-1">

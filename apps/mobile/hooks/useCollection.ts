@@ -11,9 +11,7 @@ import {
   addToCollection,
   adjustCollectionQuantity,
   getCollection,
-  removeFromCollection,
   removeManyFromCollection,
-  updateCollectionQuantity,
   type CollectionEntry,
 } from '@/services/collectionService';
 import {
@@ -63,6 +61,8 @@ const COLLECTION_STALE_MS = 5 * 60 * 1000;
 const OWNERSHIP_STALE_MS = 5 * 60 * 1000;
 /** Shared collections stay fresher via SSE; focus/mount refetch is a safety net. */
 const SHARED_COLLECTION_STALE_MS = 30_000;
+/** Every edit writes to each kept set of owned counts, and they are cheap to rebuild. */
+const OWNERSHIP_GC_MS = 5_000;
 
 type OwnershipRecord = Record<string, number>;
 
@@ -84,19 +84,31 @@ export async function hydrateCollectionCache(queryClient: QueryClient): Promise<
   const cached = await readPersistedCollection();
   if (!cached?.length) return;
   if (!queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all)) {
-    queryClient.setQueryData(collectionQueryKeys.all, cached);
+    // Age 0: the copy from disk is shown while the server is asked.
+    queryClient.setQueryData(collectionQueryKeys.all, cached, { updatedAt: 0 });
   }
   syncOwnershipFromCollection(queryClient, cached);
+}
+
+function collectionIsMutating(queryClient: QueryClient): boolean {
+  return queryClient.isMutating({ mutationKey: collectionMutationKey }) > 0;
 }
 
 async function fetchCollectionQuery(
   queryClient: QueryClient
 ): Promise<CollectionEntry[]> {
   const generation = getCollectionMutationGeneration(queryClient);
-  const startedDuringMutation =
-    queryClient.isMutating({ mutationKey: collectionMutationKey }) > 0;
+  const startedDuringMutation = collectionIsMutating(queryClient);
   const entries = await getCollection();
   if (collectionSnapshotIsStale(queryClient, generation, startedDuringMutation)) {
+    // TanStack marks the returned list as fresh, so mark it old again once it has.
+    setTimeout(() => {
+      void queryClient.invalidateQueries({
+        queryKey: collectionQueryKeys.all,
+        exact: true,
+        refetchType: collectionIsMutating(queryClient) ? 'none' : 'active',
+      });
+    }, 0);
     return (
       queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? entries
     );
@@ -124,9 +136,9 @@ export function useCollection(options?: { enabled?: boolean }) {
     queryKey: collectionQueryKeys.all,
     queryFn: () => fetchCollectionQuery(queryClient),
     staleTime: isShared ? SHARED_COLLECTION_STALE_MS : COLLECTION_STALE_MS,
-    refetchOnWindowFocus: isShared,
-    refetchOnReconnect: isShared,
-    refetchOnMount: isShared,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchOnMount: true,
     enabled: (options?.enabled ?? true) && signedIn,
   });
 }
@@ -190,6 +202,7 @@ export function useCollectionOwnership(variantNumbers: readonly string[]): {
     },
     enabled: normalized.length > 0 && signedIn,
     staleTime: isShared ? SHARED_COLLECTION_STALE_MS : OWNERSHIP_STALE_MS,
+    gcTime: OWNERSHIP_GC_MS,
     refetchOnWindowFocus: isShared,
     refetchOnReconnect: isShared,
     refetchOnMount: isShared,
@@ -286,6 +299,16 @@ function reconcileCollectionEntries(
     return;
   }
   commitCollectionLocal(queryClient);
+  // The edit cancelled any refresh, so catch up when the list is old and nothing is pending.
+  setTimeout(() => {
+    if (collectionIsMutating(queryClient)) return;
+    void queryClient.refetchQueries({
+      queryKey: collectionQueryKeys.all,
+      exact: true,
+      type: 'active',
+      stale: true,
+    });
+  }, 0);
 }
 
 /** Snapshot + cancel without awaiting — awaiting cancelQueries before setQueryData lagged Add ~0.5s. */
@@ -511,51 +534,6 @@ export function useCollectionMutations() {
     },
   });
 
-  const setQuantity = useMutation({
-    mutationKey: collectionMutationKey,
-    meta: { action: 'collection.set_quantity' },
-    mutationFn: ({
-      variantNumber,
-      quantity,
-      isFoil,
-    }: {
-      variantNumber: string;
-      quantity: number;
-      isFoil?: boolean;
-    }) => updateCollectionQuantity(variantNumber, quantity, isFoil),
-    onMutate: (vars) => {
-      const isFoil = vars.isFoil ?? false;
-      const context = beginCollectionMutation(queryClient, vars.variantNumber);
-      const previousQuantity = collectionCachedQuantity(
-        queryClient,
-        vars.variantNumber,
-        isFoil
-      );
-      applyOptimisticCollectionQuantity(
-        queryClient,
-        context.optimistic,
-        vars.variantNumber,
-        vars.quantity,
-        undefined,
-        isFoil
-      );
-      recordMutationActivity(queryClient, context, {
-        variantNumber: vars.variantNumber,
-        previousQuantity,
-        nextQuantity: vars.quantity,
-        isFoil,
-        actor,
-      });
-      return context;
-    },
-    onError: (_error, _vars, context) => {
-      rollbackCollectionCache(queryClient, context);
-    },
-    onSettled: (_data, _error, _vars, context) => {
-      reconcileCollectionEntries(queryClient, context);
-    },
-  });
-
   const adjustQuantity = useMutation({
     mutationKey: collectionMutationKey,
     meta: { action: 'collection.adjust_quantity' },
@@ -603,70 +581,24 @@ export function useCollectionMutations() {
     },
   });
 
-  const removeCard = useMutation({
-    mutationKey: collectionMutationKey,
-    meta: { action: 'collection.remove' },
-    mutationFn: (input: string | { variantNumber: string; isFoil?: boolean }) => {
-      const variantNumber = typeof input === 'string' ? input : input.variantNumber;
-      const isFoil = typeof input === 'string' ? undefined : input.isFoil;
-      return removeFromCollection(variantNumber, isFoil);
-    },
-    onMutate: (input) => {
-      const variantNumber = typeof input === 'string' ? input : input.variantNumber;
-      const isFoil = typeof input === 'string' ? false : (input.isFoil ?? false);
-      const context = beginCollectionMutation(queryClient, variantNumber);
-      const previousQuantity = collectionCachedQuantity(
-        queryClient,
-        variantNumber,
-        isFoil
-      );
-      applyOptimisticCollectionQuantity(
-        queryClient,
-        context.optimistic,
-        variantNumber,
-        0,
-        undefined,
-        isFoil
-      );
-      recordMutationActivity(queryClient, context, {
-        variantNumber,
-        previousQuantity,
-        nextQuantity: 0,
-        isFoil,
-        actor,
-      });
-      return context;
-    },
-    onError: (_error, _vars, context) => {
-      rollbackCollectionCache(queryClient, context);
-    },
-    onSettled: (_data, _error, _vars, context) => {
-      reconcileCollectionEntries(queryClient, context);
-    },
-  });
-
   const removeMany = useMutation({
     mutationKey: collectionMutationKey,
     meta: { action: 'collection.remove_many' },
-    mutationFn: (variantNumbers: string[]) => removeManyFromCollection(variantNumbers),
-    onMutate: (variantNumbers) => {
-      const context = beginCollectionMutation(queryClient, variantNumbers[0] ?? '');
-      for (const variantNumber of variantNumbers) {
+    mutationFn: (printings: Array<{ variantNumber: string; isFoil: boolean }>) =>
+      removeManyFromCollection(printings),
+    onMutate: (printings) => {
+      const context = beginCollectionMutation(
+        queryClient,
+        printings[0]?.variantNumber ?? ''
+      );
+      for (const { variantNumber, isFoil } of printings) {
         applyOptimisticCollectionQuantity(
           queryClient,
           context.optimistic,
           variantNumber,
           0,
           undefined,
-          false
-        );
-        applyOptimisticCollectionQuantity(
-          queryClient,
-          context.optimistic,
-          variantNumber,
-          0,
-          undefined,
-          true
+          isFoil
         );
         void queryClient.cancelQueries({
           queryKey: collectionQueryKeys.entry(variantNumber),
@@ -675,10 +607,10 @@ export function useCollectionMutations() {
       }
       return context;
     },
-    onError: (_error, _variantNumbers, context) => {
+    onError: (_error, _printings, context) => {
       rollbackCollectionCache(queryClient, context);
     },
-    onSettled: (_data, _error, _variantNumbers, context) => {
+    onSettled: (_data, _error, _printings, context) => {
       reconcileCollectionEntries(queryClient, context);
     },
   });
@@ -686,9 +618,7 @@ export function useCollectionMutations() {
   return {
     addCard,
     addFromDetail,
-    setQuantity,
     adjustQuantity,
-    removeCard,
     removeMany,
   };
 }

@@ -8,6 +8,7 @@ import {
   getPlayFormat,
   isOneAwayFromVictory,
   matchSeriesWinner,
+  parseScoreTrackerState,
   resetGame,
   seatDisplayName,
   setPlayFormat,
@@ -110,6 +111,29 @@ describe('score-tracker match', () => {
     expect(matchSeriesWinner(state)).toBe(seatA);
   });
 
+  test('winning the second game ends the match and the next one keeps the legends', () => {
+    let state = createScoreTrackerState('match');
+    const seatA = state.seats[0]!.id;
+    state = setSeatLegend(state, seatA, { name: 'Jinx', variantNumber: 'OGN-123' });
+    const winGame = () => {
+      for (let i = 0; i < 8; i++) state = adjustPoints(state, seatA, 1);
+    };
+
+    winGame();
+    expect(matchSeriesWinner(state)).toBeNull();
+    state = advanceMatchGame(state);
+    winGame();
+    expect(matchSeriesWinner(state)).toBe(seatA);
+
+    state = advanceMatchGame(state);
+    expect(state.seats.map((seat) => [seat.matchWins, seat.points])).toEqual([
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(matchSeriesWinner(state)).toBeNull();
+    expect(state.seats[0]!.legend?.name).toBe('Jinx');
+  });
+
   test('resetGame clears points and xp but keeps legends and match wins', () => {
     let state = createScoreTrackerState('match');
     const seatA = state.seats[0]!.id;
@@ -184,5 +208,50 @@ describe('score-tracker match', () => {
     for (let i = 0; i < 10; i++) state = adjustPoints(state, a1, 1);
     for (let i = 0; i < 11; i++) state = adjustPoints(state, b1, 1);
     expect(state.winnerTeam).toBe('b');
+  });
+});
+
+describe('saved games', () => {
+  const save = (state: unknown): unknown => JSON.parse(JSON.stringify(state));
+
+  test('a running game survives being saved', () => {
+    let state = createScoreTrackerState('match');
+    const seatA = state.seats[0]!.id;
+    state = setSeatLegend(state, seatA, {
+      name: 'Jinx - Loose Cannon',
+      variantNumber: 'OGN-123',
+      imageUrl: null,
+    });
+    for (let i = 0; i < 8; i++) state = adjustPoints(state, seatA, 1);
+    state = advanceMatchGame(state);
+    state = adjustXp(adjustPoints(state, seatA, 3), seatA, 2);
+
+    expect(parseScoreTrackerState(save(state))).toEqual(state);
+  });
+
+  test('keeps the first winner and the teams', () => {
+    let duel = createScoreTrackerState('duel');
+    for (const seat of [1, 0]) {
+      for (let i = 0; i < 8; i++) duel = adjustPoints(duel, duel.seats[seat]!.id, 1);
+    }
+    expect(parseScoreTrackerState(save(duel))?.winnerSeatId).toBe('seat-1');
+
+    const magma = adjustPoints(createScoreTrackerState('magma'), 'seat-1', 2);
+    expect(parseScoreTrackerState(save(magma))).toEqual(magma);
+  });
+
+  test('ignores anything that is not a saved game', () => {
+    const duel = createScoreTrackerState('duel');
+    for (const value of [
+      null,
+      'duel',
+      {},
+      { ...duel, format: 'chess' },
+      { ...duel, seats: duel.seats.slice(1) },
+      { ...duel, seats: duel.seats.map((seat) => ({ ...seat, points: 'eight' })) },
+      { ...duel, seats: duel.seats.map((seat) => ({ ...seat, points: -1 })) },
+    ]) {
+      expect(parseScoreTrackerState(value)).toBeNull();
+    }
   });
 });

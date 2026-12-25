@@ -45,8 +45,7 @@ export function useCollectionImportExport() {
     },
     onSettled: () => {
       setImportProgress(null);
-    },
-    onSuccess: () => {
+      // An import that stops part-way has still saved its earlier batches.
       invalidate();
     },
   });
@@ -88,3 +87,5 @@ export function useCollectionImportExport() {
     acceptTts,
   };
 }
+
+export type CollectionImportExport = ReturnType<typeof useCollectionImportExport>;

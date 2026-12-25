@@ -1,6 +1,7 @@
 import { ThemedIcon, ImageIcon, MinusIcon, PlusIcon } from '@/components/icons';
 import { useMemo } from 'react';
 import { useRouter } from 'expo-router';
+import { getDeckRules } from '@riftbound/contracts';
 import { Pressable, ScrollView, View } from 'react-native';
 import { ListSpacer } from '@/components/ui/list-spacer';
 import { CardArtHoverPreview } from '@/components/deck/CardArtHoverPreview';
@@ -10,12 +11,13 @@ import { DeckStatsCompact } from '@/components/deck/DeckStatsCompact';
 import { StatusKeywordBadge } from '@/components/riftbound/RiftboundBadges';
 import { Text } from '@/components/ui/text';
 import { FACTORY_RADIUS_CONTROL_CLASS } from '@/constants/factoryShape';
+import { useCollection } from '@/hooks/useCollection';
 import { isCardTournamentIllegal } from '@/lib/card-legality';
 import { getSectionCount, resolveDeckCardImageUrl } from '@/lib/deck-card';
 import { deckSectionProgress } from '@/lib/deck-display';
 import type { DeckStats } from '@/lib/deck-stats';
 import type { DeckCard, DeckEntry, DeckSectionKey, DeckState } from '@/lib/deck-types';
-import { ownedCountForCardName } from '@/lib/deck-validation';
+import { deckOwnershipTotals, ownedCopiesForSection } from '@/lib/deck-validation';
 import { openCard, type CardOpenSource } from '@/utils/cardNavigation';
 import { hapticPress } from '@/utils/haptics';
 import {
@@ -76,27 +78,6 @@ function sortedMapEntries(map: Map<string, DeckEntry>): DeckEntry[] {
     if (a.card.energy !== b.card.energy) return a.card.energy - b.card.energy;
     return a.card.name.localeCompare(b.card.name);
   });
-}
-
-function ownershipTotals(
-  deck: DeckState,
-  collectionByName: ReadonlyMap<string, number>
-): { owned: number; required: number } {
-  let owned = 0;
-  let required = 0;
-
-  const add = (name: string, count: number) => {
-    required += count;
-    const have = ownedCountForCardName(name, collectionByName);
-    if (have != null) owned += Math.min(have, count);
-  };
-
-  if (deck.legend) add(deck.legend.name, 1);
-  if (deck.champion) add(deck.champion.name, 1);
-  for (const entry of deck.mainDeck.values()) add(entry.card.name, entry.count);
-  for (const entry of deck.sideboard.values()) add(entry.card.name, entry.count);
-
-  return { owned, required };
 }
 
 function SectionHeader({
@@ -313,18 +294,22 @@ export function DeckCompositionList({
   headerInScroll = false,
   scrollEnabled = true,
 }: DeckCompositionListProps) {
+  // The canvas loads the collection; this only tells an empty collection from an unknown one.
+  const collectionReady = useCollection({ enabled: false }).isSuccess;
   const ownership = useMemo(
-    () => ownershipTotals(deck, collectionByName),
-    [deck, collectionByName]
+    () => deckOwnershipTotals(deck, collectionByName, collectionReady),
+    [deck, collectionByName, collectionReady]
   );
-  const missing = Math.max(0, ownership.required - ownership.owned);
+  const ownershipLabel = ownership
+    ? `${ownership.owned}/${ownership.required} owned`
+    : undefined;
   const sideProgress = deckSectionProgress(deck, 'sideboard');
   const mainCount = getSectionCount(deck, 'mainDeck');
   const listSummary = [
     `${mainCount} main`,
     `${sideProgress.current} side`,
-    `${ownership.owned}/${ownership.required} owned`,
-    missing > 0 ? `${missing} missing` : null,
+    ownershipLabel,
+    ownership && ownership.missing > 0 ? `${ownership.missing} missing` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -380,7 +365,12 @@ export function DeckCompositionList({
 
   const renderRows = (rows: CompositionRow[]) =>
     rows.map((row) => {
-      const owned = ownedCountForCardName(row.name, collectionByName);
+      const owned = ownedCopiesForSection(
+        deck,
+        row.section,
+        row.name,
+        collectionByName
+      );
       const imageUri = resolveDeckCardImageUrl(row.card, imageByVariant);
       const illegal = isCardTournamentIllegal(row.card, deck);
       const mapSection = row.section as Exclude<DeckSectionKey, 'legend' | 'champion'>;
@@ -428,7 +418,7 @@ export function DeckCompositionList({
         deck={deck}
         readOnly={readOnly}
         onSectionPress={onSectionPress}
-        ownershipLabel={`${ownership.owned}/${ownership.required} owned`}
+        ownershipLabel={ownershipLabel}
       />
       <View className="border-t border-border pt-3">
         <DeckStatsCompact
@@ -462,7 +452,7 @@ export function DeckCompositionList({
 
       <SectionHeader
         title="Main deck"
-        countLabel={`${mainCount}/39`}
+        countLabel={`${mainCount}/${getDeckRules(deck.format).sections.mainDeck.minimum}`}
         onAdd={readOnly ? undefined : () => onAddSection?.('mainDeck')}
       />
       {mainRows.length > 0 ? (

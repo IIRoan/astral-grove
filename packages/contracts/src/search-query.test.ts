@@ -84,6 +84,12 @@ describe('normalizeSearchText', () => {
     expect(normalizeSearchText('soulspinner')).toBe('soulspinner');
     expect(normalizeSearchText('a+b*(c)')).toBe('a b c');
   });
+
+  test('stays correct after more texts than it remembers', () => {
+    for (let i = 0; i < 20_100; i++) normalizeSearchText(`Card-${i}`);
+    expect(normalizeSearchText('Card-0')).toBe('card 0');
+    expect(normalizeSearchText('Card-20099')).toBe('card 20099');
+  });
 });
 
 describe('parseSearchQuery / tokenizeSearchQuery', () => {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 pub struct Cache {
     checks: Mutex<crate::cache::TtlCache<bool>>,
-    results: Mutex<crate::cache::TtlCache<Value>>,
+    pub(super) results: Mutex<crate::cache::TtlCache<Value>>,
     hashes: std::sync::Mutex<(u64, Option<(String, String)>)>,
     index: Mutex<crate::cache::TtlCache<axum::body::Bytes>>,
 }
@@ -152,12 +152,10 @@ async fn local(state: &AppState, query: &Value, hash: &str) -> Result<Value> {
         .and_then(|row| row["total"].as_i64())
         .unwrap_or(0)
     } else {
-        let sign = if query["dir"] == "desc" {
-            std::cmp::Ordering::Greater
-        } else {
-            std::cmp::Ordering::Less
-        };
         let parsed = search::parse(db::string(query, "q"));
+        let searching = !db::string(query, "q").trim().is_empty();
+        let sort = db::string(query, "sortBy");
+        let descending = query["dir"] == "desc";
         let price = |item: &Value| {
             let mut maximum = item["priceEur"]["market"].as_f64().unwrap_or(0.0).max(0.0);
             if let Some(prints) = item["printings"].as_array() {
@@ -168,62 +166,46 @@ async fn local(state: &AppState, query: &Value, hash: &str) -> Result<Value> {
             maximum
         };
         items.sort_by(|left, right| {
-            if query["sortBy"] == "price" {
-                let diff = price(left).total_cmp(&price(right));
-                let diff = if sign == std::cmp::Ordering::Greater {
-                    diff.reverse()
-                } else {
-                    diff
-                };
-                return diff.then_with(|| {
-                    search::compare(db::string(left, "name"), db::string(right, "name"))
-                });
-            }
-            if !db::string(query, "q").trim().is_empty() {
-                return search::score(left, &parsed)
+            let text = |key: &str| search::compare(db::string(left, key), db::string(right, key));
+            let directed = |order: std::cmp::Ordering| {
+                if descending { order.reverse() } else { order }
+            };
+            let chosen = match sort {
+                "price" => {
+                    let (left, right) = (price(left), price(right));
+                    // Cards without a price go last in both directions.
+                    (left == 0.0)
+                        .cmp(&(right == 0.0))
+                        .then_with(|| directed(left.total_cmp(&right)))
+                }
+                "energy" => directed(number(left, "energy", 0).cmp(&number(right, "energy", 0))),
+                "variantNumber" => directed(text("variantNumber")),
+                _ => directed(text("name")),
+            };
+            let relevance = || {
+                if !searching {
+                    return std::cmp::Ordering::Equal;
+                }
+                search::score(left, &parsed)
                     .cmp(&search::score(right, &parsed))
                     .then_with(|| {
                         search::hits(db::string(right, "name"), &parsed)
                             .cmp(&search::hits(db::string(left, "name"), &parsed))
                     })
-                    .then_with(|| {
-                        search::compare(db::string(left, "name"), db::string(right, "name"))
-                    })
-                    .then_with(|| {
-                        search::compare(
-                            db::string(left, "variantNumber"),
-                            db::string(right, "variantNumber"),
-                        )
-                    });
-            }
-            let diff = match db::string(query, "sortBy") {
-                "energy" => number(left, "energy", 0).cmp(&number(right, "energy", 0)),
-                "variantNumber" => search::compare(
-                    db::string(left, "variantNumber"),
-                    db::string(right, "variantNumber"),
-                ),
-                _ => search::compare(db::string(left, "name"), db::string(right, "name")),
             };
-            let diff = if sign == std::cmp::Ordering::Greater {
-                diff.reverse()
+            // Only the default sort lets relevance decide first.
+            let order = if matches!(sort, "" | "name") && !descending {
+                relevance().then(chosen)
             } else {
-                diff
+                chosen.then_with(relevance)
             };
-            let diff = diff
-                .then_with(|| search::compare(db::string(left, "name"), db::string(right, "name")));
-            if query["sortBy"] == "name" {
-                diff.then_with(|| {
-                    search::compare(db::string(left, "cardId"), db::string(right, "cardId"))
-                })
-                .then_with(|| {
-                    search::compare(
-                        db::string(left, "variantNumber"),
-                        db::string(right, "variantNumber"),
-                    )
-                })
+            let order = order.then_with(|| text("name"));
+            let order = if searching {
+                order
             } else {
-                diff
-            }
+                order.then_with(|| text("cardId"))
+            };
+            order.then_with(|| text("variantNumber"))
         });
         let total = items.len() as i64;
         items = items
@@ -357,6 +339,7 @@ pub async fn search(state: &AppState, query: &Value) -> Result<Value> {
         }
         if changed > 0 {
             state.catalog.invalidate().await;
+            let (hash, _) = store::hashes(state).await?;
             result = local(state, query, &hash).await?;
             source = "mixed";
         } else if !failed && empty && upstream_total == 0 {
@@ -397,6 +380,8 @@ pub async fn index_response(state: &AppState) -> Result<axum::body::Bytes> {
 }
 
 pub async fn index(state: &AppState) -> Result<Value> {
+    // Read before the rows: an older hash only makes clients download again, a newer one hides changes.
+    let (hash, price_hash) = store::hashes(state).await?;
     let rows=db::rows(&state.db,&format!("SELECT c.upstream_raw AS card,v.upstream_raw AS variant,v.cardmarket_id AS \"cardmarketId\",v.tcgplayer_id AS \"tcgplayerId\" {JOINS} ORDER BY c.name,v.variant_number"),vec![]).await?;
     let prices = crate::prices::index(state, None).await?;
     let items = mapper::group(
@@ -412,7 +397,6 @@ pub async fn index(state: &AppState) -> Result<Value> {
             })
             .collect(),
     );
-    let (hash, price_hash) = store::hashes(state).await?;
     Ok(
         json!({"meta":{"total":items.len(),"catalogHash":hash,"pricesCatalogHash":price_hash,"source":"cache"},"data":items}),
     )

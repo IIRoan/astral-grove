@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { auditLayout, findTabBarOverlaps, formatIssues } from '../helpers/layout-audit';
 import { installMockApi } from '../helpers/mock-api';
 
-const SEARCH_PLACEHOLDER = 'Search cards, artists, tags, or set numbers';
+/** Phones show a shorter hint than wide screens. */
+const SEARCH_PLACEHOLDER = /^Search cards/;
 
 type ScreenCase = {
   name: string;
@@ -161,7 +162,7 @@ test.describe('layout audit self-check', () => {
   test('detects controls pushed past the edge or clipped', async ({ page }) => {
     await page.setContent(`
       <div style="width:100vw;overflow:hidden;display:flex">
-        <div style="display:flex;flex-shrink:0;width:200vw">
+        <div style="display:flex;flex-shrink:0;width:calc(100vw + 200px)">
           <button aria-label="fits" style="width:40px">a</button>
           <div style="flex:1"></div>
           <button aria-label="clipped-by-row" style="width:40px">b</button>

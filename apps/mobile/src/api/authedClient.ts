@@ -18,6 +18,13 @@ export class RemoteApiError extends Error {
   }
 }
 
+let onUnauthorized: () => void = () => undefined;
+
+/** Called when the server no longer accepts this session; see `services/accountSession.ts`. */
+export function setUnauthorizedHandler(handler: () => void): void {
+  onUnauthorized = handler;
+}
+
 async function authHeaders(
   extra?: Record<string, string>
 ): Promise<Record<string, string>> {
@@ -65,6 +72,7 @@ export async function authedFetch<T>(
 
   const text = await res.text();
   if (!res.ok) {
+    if (res.status === 401) onUnauthorized();
     const apiError = new RemoteApiError(res.status, path, text);
     logActionFailure('api.request', apiError, {
       path,
@@ -107,6 +115,7 @@ export async function authedFetchText(
 
   const text = await res.text();
   if (!res.ok) {
+    if (res.status === 401) onUnauthorized();
     const apiError = new RemoteApiError(res.status, path, text);
     logActionFailure('api.request', apiError, { path, method, status: res.status });
     throw apiError;

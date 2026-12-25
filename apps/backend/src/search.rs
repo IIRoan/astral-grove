@@ -307,11 +307,14 @@ pub fn filters(query: &Value, sql: &mut Sql) -> String {
                 gates.push(format!("(c.name ILIKE {p} OR c.name_norm LIKE {p} OR lower(c.type) LIKE {p} OR c.tags::text ILIKE {p} OR c.rules_search_text ~* {regex} OR {fuzzy} OR lower(v.variant_number) LIKE {p} OR lower(v.variant_label) LIKE {p} OR lower(v.variant_type) LIKE {p} OR v.variant_types::text ILIKE {p} OR lower(coalesce(v.artist,'')) LIKE {p} OR v.flavor_text ~* {regex} OR lower(s.name) LIKE {p} OR lower(s.code) LIKE {p})"));
             }
             let mut alternatives = Vec::new();
+            let mut named = String::new();
             if !gates.is_empty() {
                 alternatives.push(format!("({})", gates.join(" AND ")));
                 if !parsed.squashed.is_empty() {
                     let p = sql.bind(like(&parsed.squashed));
                     alternatives.push(format!("c.name_squashed LIKE {p}"));
+                    // Names can contain a type word: "Rune Prison" is a Spell.
+                    named = format!(" OR c.name_squashed LIKE {p}");
                 }
                 if parsed.normalized.len() >= 4 {
                     alternatives.push(fuzzy(sql, &parsed.normalized, 0.35));
@@ -325,7 +328,7 @@ pub fn filters(query: &Value, sql: &mut Sql) -> String {
             clauses.push(if type_gate.is_empty() {
                 identity
             } else {
-                format!("({identity} AND {type_gate})")
+                format!("({identity} AND {type_gate}{named})")
             });
         }
     }

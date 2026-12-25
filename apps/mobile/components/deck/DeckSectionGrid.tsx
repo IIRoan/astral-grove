@@ -6,7 +6,7 @@ import { buildDeckGridRows, deckGridRowKey } from '@/lib/deck-builder';
 import { deckSectionProgress } from '@/lib/deck-display';
 import type { DeckSectionKey, DeckState } from '@/lib/deck-types';
 import { isCardTournamentIllegal } from '@/lib/card-legality';
-import { ownedCountForCardName } from '@/lib/deck-validation';
+import { ownedCopiesForSection } from '@/lib/deck-validation';
 import type { CardOpenSource } from '@/utils/cardNavigation';
 
 interface DeckSectionGridProps {
@@ -34,6 +34,7 @@ function DeckGridRow({
   collectionByName,
   readOnly,
   deck,
+  section,
   openSource,
   onAdd,
   onMinus,
@@ -47,6 +48,7 @@ function DeckGridRow({
   collectionByName: ReadonlyMap<string, number>;
   readOnly?: boolean;
   deck: DeckState;
+  section: DeckSectionGridProps['section'];
   openSource?: CardOpenSource;
   onAdd: () => void;
   onMinus: (name: string) => void;
@@ -67,7 +69,12 @@ function DeckGridRow({
         }
 
         const { entry } = cell;
-        const owned = ownedCountForCardName(entry.card.name, collectionByName);
+        const owned = ownedCopiesForSection(
+          deck,
+          section,
+          entry.card.name,
+          collectionByName
+        );
         const illegal = isCardTournamentIllegal(entry.card, deck);
         return (
           <DeckCardSlot
@@ -140,6 +147,7 @@ export function DeckSectionGrid({
             collectionByName={collectionByName}
             readOnly={readOnly}
             deck={deck}
+            section={section}
             openSource={openSource}
             onAdd={onAdd}
             onMinus={onMinus}

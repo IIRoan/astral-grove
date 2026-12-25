@@ -87,7 +87,7 @@ body {
   background-color: oklch(0.97 0 0);
 }
 
-body > div,
+/* Only the app: libraries add helper divs to body, and full-height ones make the page scroll. */
 #root {
   display: flex;
   flex-direction: column;

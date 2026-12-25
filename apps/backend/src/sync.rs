@@ -111,7 +111,7 @@ async fn local_counts(state: &AppState) -> Result<(i64, Vec<serde_json::Value>)>
     .first()
     .and_then(|row| row["total"].as_i64())
     .unwrap_or(0);
-    let sets=db::rows(&state.db,"SELECT upper(trim(s.code)) AS code,count(*) FILTER(WHERE v.is_collectible)::bigint AS total FROM variants v JOIN sets s ON s.id=v.set_id GROUP BY s.code",vec![]).await?;
+    let sets=db::rows(&state.db,"SELECT upper(trim(s.code)) AS code,count(*) FILTER(WHERE v.is_collectible)::bigint AS prints,count(*) AS variants FROM variants v JOIN sets s ON s.id=v.set_id GROUP BY s.code",vec![]).await?;
     Ok((total, sets))
 }
 fn shortfalls(
@@ -127,14 +127,15 @@ fn shortfalls(
                 .unwrap_or("")
                 .trim()
                 .to_uppercase();
-            let expected = set["printCount"]
-                .as_i64()
-                .or_else(|| set["count"].as_i64())
-                .unwrap_or(0);
+            // Only a probed set counts collectible prints; the plain upstream count is looser.
+            let (expected, counted) = match set["printCount"].as_i64() {
+                Some(prints) => (prints, "prints"),
+                None => (set["count"].as_i64().unwrap_or(0), "variants"),
+            };
             let actual = counts
                 .iter()
                 .find(|row| row["code"] == code)
-                .and_then(|row| row["total"].as_i64())
+                .and_then(|row| row[counted].as_i64())
                 .unwrap_or(0);
             (!code.is_empty() && expected > 0 && actual < expected)
                 .then(|| json!({"code":code,"expected":expected,"actual":actual}))
@@ -142,8 +143,7 @@ fn shortfalls(
         .collect()
 }
 async fn publish(state: &AppState, count: i64, at: &str) -> Result<String> {
-    let row=db::rows(&state.db,"SELECT encode(sha256(convert_to(string_agg(v.id||':'||v.card_id||':'||v.content_hash||':'||c.content_hash,',' ORDER BY v.id),'UTF8')),'hex') AS digest FROM variants v JOIN cards c ON c.id=v.card_id",vec![]).await?.into_iter().next().unwrap_or(json!({}));
-    let hash = crate::catalog::hash(&json!({"localCatalog":db::string(&row, "digest")}));
+    let hash = crate::catalog::store::catalog_hash(state).await?;
     complete(state, "catalog", &hash, count, at).await?;
     state.catalog.invalidate().await;
     Ok(hash)
@@ -158,7 +158,7 @@ pub async fn catalog_sync(state: &Arc<AppState>, force: bool) -> Result<serde_js
         let fingerprint=crate::catalog::hash(&json!({"total":probe["pagination"]["total"],"filters":probe.get("meta").and_then(|meta|meta.get("filters")).cloned().unwrap_or(json!({}))}));
         let existing=db::rows(&state.db,"SELECT key,content_hash AS hash,row_count AS count FROM sync_state WHERE key=ANY(ARRAY['catalog','catalog_upstream'])",vec![]).await?;
         let previous=existing.iter().find(|row|row["key"]=="catalog").and_then(|row|row["count"].as_i64()).unwrap_or(0);let same=existing.iter().find(|row|row["key"]=="catalog_upstream").is_some_and(|row|row["hash"]==fingerprint);
-        let snapshot=crate::catalog::metadata::expanded(state,force||!same,true).await?;let expected=crate::catalog::metadata::total(&snapshot,previous);let(local,sets)=local_counts(state).await?;
+        let snapshot=crate::catalog::metadata::expected(state,&probe,force||!same).await?;let expected=crate::catalog::metadata::total(&snapshot,previous);let(local,sets)=local_counts(state).await?;
         if !force&&same&&shortfalls(&snapshot,&sets).is_empty()&&local>0&&(expected<=0||local>=expected){let count=local.max(expected).max(previous);let hash=publish(state,count,&at).await?;return Ok(json!({"changed":false,"pages":0,"variantCount":count,"hash":hash}));}
         let maximum=state.config.values.get("SYNC_MAX_PAGES").map(|value|crate::http::zod::js_number(value)).filter(|value|*value!=0.0&&value.is_finite());let mut page=1_i64;let mut pages=0_i64;let mut failures=0_i64;let mut seen=std::collections::HashSet::<String>::new();let mut cards=std::collections::HashSet::<String>::new();
         loop{let response=crate::upstream::list_cards(state,&json!({"limit":100,"page":page})).await?;pages+=1;
@@ -226,4 +226,18 @@ async fn price_sync(state: &Arc<AppState>) -> Result<serde_json::Value> {
         tracing::warn!(category = "price-retention", "Price history prune failed");
     }
     Ok(result)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shortfalls_compare_each_upstream_count_with_the_matching_local_count() {
+        let local = [json!({"code":"OGN","prints":2,"variants":4})];
+        let missing = |set: serde_json::Value| shortfalls(&json!({"sets":[set]}), &local).len();
+        assert_eq!(missing(json!({"code":"OGN","count":1,"printCount":2})), 0);
+        assert_eq!(missing(json!({"code":"OGN","count":1,"printCount":3})), 1);
+        assert_eq!(missing(json!({"code":"OGN","count":4})), 0);
+        assert_eq!(missing(json!({"id":"ogn","count":5})), 1);
+        assert_eq!(missing(json!({"code":"NEW","count":1})), 1);
+    }
 }

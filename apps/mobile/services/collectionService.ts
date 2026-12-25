@@ -13,7 +13,6 @@ import {
   remoteAddToCollection,
   remoteDeleteFromCollection,
   remoteRemoveFromCollection,
-  remoteSetCollectionQuantity,
 } from '@/services/remoteCollectionService';
 
 export interface CollectionEntry {
@@ -168,18 +167,6 @@ export async function addDetailToCollection(
   );
 }
 
-export async function updateCollectionQuantity(
-  variantNumber: string,
-  quantity: number,
-  isFoil?: boolean
-): Promise<void> {
-  if (quantity <= 0) {
-    await remoteDeleteFromCollection(variantNumber, isFoil);
-    return;
-  }
-  await remoteSetCollectionQuantity(variantNumber, quantity, isFoil);
-}
-
 export async function adjustCollectionQuantity(
   variantNumber: string,
   delta: number,
@@ -193,19 +180,13 @@ export async function adjustCollectionQuantity(
   await remoteRemoveFromCollection(variantNumber, Math.abs(delta), isFoil);
 }
 
-export async function removeFromCollection(
-  variantNumber: string,
-  isFoil?: boolean
-): Promise<void> {
-  await remoteDeleteFromCollection(variantNumber, isFoil);
-}
-
 export async function removeManyFromCollection(
-  variantNumbers: string[]
+  printings: ReadonlyArray<{ variantNumber: string; isFoil: boolean }>
 ): Promise<void> {
-  if (variantNumbers.length === 0) return;
   await Promise.all(
-    variantNumbers.map((variantNumber) => remoteDeleteFromCollection(variantNumber))
+    printings.map(({ variantNumber, isFoil }) =>
+      remoteDeleteFromCollection(variantNumber, isFoil)
+    )
   );
 }
 

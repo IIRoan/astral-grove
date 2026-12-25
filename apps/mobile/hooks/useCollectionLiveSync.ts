@@ -1,14 +1,12 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  flushCollectionLiveInvalidate,
-  onCollectionLiveChanged,
-} from '@/hooks/collectionLiveSync';
+import { collectionLiveRefresh } from '@/hooks/collectionLiveSync';
 import { useCollectionShareStatus } from '@/hooks/useCollectionShare';
 import { isLiveStreamDisconnect } from '@/lib/live-stream-disconnect';
 import { logActionFailure, wasActionFailureLogged } from '@/lib/logger';
 import { subscribeCollectionLiveEvents } from '@/services/collectionLiveService';
+import { refreshSession } from '@/services/accountSession';
 import { authClient } from '@/src/lib/auth-client';
 
 const RECONNECT_BASE_MS = 1_000;
@@ -51,11 +49,7 @@ export function useCollectionLiveSync(enabled = true) {
     const controller = new AbortController();
     let attempt = 0;
     let stopped = false;
-    let pendingInvalidate = false;
-
-    const unsubMutations = queryClient.getMutationCache().subscribe(() => {
-      pendingInvalidate = flushCollectionLiveInvalidate(queryClient, pendingInvalidate);
-    });
+    const refresh = collectionLiveRefresh(queryClient);
 
     const run = async () => {
       while (!stopped && !controller.signal.aborted) {
@@ -68,16 +62,18 @@ export function useCollectionLiveSync(enabled = true) {
                 return;
               }
               // Apply remote changes (incl. other sessions / invite-ready); defer only while local mutations are in flight.
-              if (onCollectionLiveChanged(queryClient)) {
-                pendingInvalidate = true;
-              } else {
-                pendingInvalidate = false;
-              }
+              refresh.changed();
             },
           });
           attempt = 0;
         } catch (error) {
           if (stopped || controller.signal.aborted) break;
+          // The server closes the stream of an ended session, which may be the first sign of it here.
+          if (
+            /^collection\.live 401\b/.test(String((error as Error | null)?.message))
+          ) {
+            void refreshSession();
+          }
           if (!isLiveStreamDisconnect(error) && !wasActionFailureLogged(error)) {
             logActionFailure('collection.live.subscribe', error, {
               attempt,
@@ -100,7 +96,7 @@ export function useCollectionLiveSync(enabled = true) {
     return () => {
       stopped = true;
       controller.abort();
-      unsubMutations();
+      refresh.stop();
     };
   }, [enabled, signedIn, isShared, queryClient]);
 }

@@ -1,9 +1,11 @@
 import type { CardDetail, CardListItem, DeckFormat } from '@riftbound/contracts';
 import {
   cardHasAnyType,
+  domainIdentityMatch,
   getDeckRules,
   isSignatureCard,
   isUnresolvedDeckVariant,
+  normalizeDeckDomains,
   sharesLegendChampionTag,
   sideboardMaximum,
 } from '@riftbound/contracts';
@@ -243,7 +245,7 @@ export function addCardToDeck(
   return { ...deck, [targetSection]: map, updatedAt };
 }
 
-/** Constructed drops what was chosen for the old Legend: champion, runes, and its signature cards. */
+/** Constructed drops the champion, runes and signature cards that do not fit the new Legend. */
 export function replaceDeckLegend(deck: DeckState, legend: DeckCard): DeckState {
   const updatedAt = Date.now();
   if (deck.format === 'pre-rift') return { ...deck, legend, updatedAt };
@@ -254,11 +256,22 @@ export function replaceDeckLegend(deck: DeckState, legend: DeckCard): DeckState 
           !isSignatureCard(card) || sharesLegendChampionTag(legend, card)
       )
     );
+  const domains = new Set(normalizeDeckDomains(legend.colors));
+  const { champion, runes } = deck;
+  const keepChampion =
+    champion != null &&
+    sharesLegendChampionTag(legend, champion) &&
+    domainIdentityMatch(champion.colors, domains);
+  // Only a complete rune deck is kept: the automatic split fills an empty one, never a partial one.
+  const keepRunes =
+    getSectionCount(deck, 'runes') ===
+      getDeckRules(deck.format).sections.runes.target &&
+    [...runes.values()].every(({ card }) => domainIdentityMatch(card.colors, domains));
   return {
     ...deck,
     legend,
-    champion: null,
-    runes: new Map(),
+    champion: keepChampion ? champion : null,
+    runes: keepRunes ? runes : new Map(),
     mainDeck: keep(deck.mainDeck),
     sideboard: keep(deck.sideboard),
     updatedAt,
@@ -357,7 +370,12 @@ export function deserializeDeck(data: SerializedDeck): DeckState {
       const key = isUnresolvedDeckVariant(entry.card.variantNumber)
         ? entry.card.variantNumber
         : entry.card.name;
-      map.set(key, entry);
+      // Sections hold one printing per card, so copies listed under another printing are added to it.
+      const existing = map.get(key);
+      map.set(
+        key,
+        existing ? { ...existing, count: existing.count + entry.count } : entry
+      );
     }
     return map;
   };

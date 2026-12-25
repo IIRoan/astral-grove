@@ -104,10 +104,12 @@ export function useDeckAddCatalog(
     [listQuery.data]
   );
 
+  const hasServerItems = listItems.length > 0;
   const localListItems = useMemo(() => {
-    if (!catalogEnabled || catalogItems.length === 0) return [];
+    // The deck changes on every add, so a search nobody sees would run again each time.
+    if (hasServerItems || !catalogEnabled || catalogItems.length === 0) return [];
     return searchLocalDeckAddCatalog(catalogItems, section, resolvedDeck, userQuery);
-  }, [catalogEnabled, catalogItems, section, resolvedDeck, userQuery]);
+  }, [hasServerItems, catalogEnabled, catalogItems, section, resolvedDeck, userQuery]);
 
   const displayListItems = pickDeckAddDisplayListItems(listItems, localListItems);
 

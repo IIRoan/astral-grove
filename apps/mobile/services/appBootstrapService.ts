@@ -46,8 +46,8 @@ export type BootstrapPhase = (typeof BOOTSTRAP_PHASES)[number];
 const CATALOG_IMAGE_WARM_COUNT = 80;
 /** Deck / wishlist thumbnails outside the collection dashboard. */
 const USER_IMAGE_WARM_COUNT = 48;
-/** Collection list rows to warm (recent-first). */
-const COLLECTION_LIST_IMAGE_WARM_COUNT = 120;
+/** Collected cards whose details are fetched ahead (recent-first). */
+const COLLECTION_DETAIL_WARM_COUNT = 40;
 
 type PhaseListener = (phase: BootstrapPhase) => void;
 
@@ -61,7 +61,7 @@ function collectionRowsForWarm(collection: CollectionEntry[]): CollectionEntry[]
   }
   return [...byVariant.values()]
     .sort((a, b) => b.updatedAt - a.updatedAt || b.addedAt - a.addedAt)
-    .slice(0, COLLECTION_LIST_IMAGE_WARM_COUNT);
+    .slice(0, COLLECTION_DETAIL_WARM_COUNT);
 }
 
 async function warmCatalogImages(queryClient: QueryClient): Promise<void> {
@@ -93,17 +93,9 @@ async function warmCollectionDashboard(queryClient: QueryClient): Promise<void> 
     queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? [];
   if (collection.length === 0) return;
 
-  const listRows = collectionRowsForWarm(collection);
+  await prefetchCollectionInsights(queryClient);
 
-  await Promise.all([
-    prefetchCollectionInsights(queryClient),
-    prefetchImageUris(
-      listRows.map((entry) => entry.imageUrl),
-      { limit: COLLECTION_LIST_IMAGE_WARM_COUNT }
-    ),
-  ]);
-
-  for (const entry of listRows.slice(0, 40)) {
+  for (const entry of collectionRowsForWarm(collection)) {
     prefetchCardDetail(queryClient, collectionEntryToCardListItem(entry));
   }
   await flushCardDetailPrefetch();
@@ -124,12 +116,21 @@ async function warmUserImages(queryClient: QueryClient): Promise<void> {
     ...decks.flatMap((deck) => [deck.legend?.imageUrl, deck.champion?.imageUrl]),
   ];
 
-  await prefetchImageUris(uris, { limit: USER_IMAGE_WARM_COUNT });
+  await prefetchImageUris(uris, {
+    limit: USER_IMAGE_WARM_COUNT,
+    width: CATALOG_ART_THUMB_WIDTH,
+  });
 }
 
 /** Disk + auth-critical assets (no network); hold splash; set banners warm later via warmCollectionDashboard. */
 export async function bootstrapLocal(queryClient: QueryClient): Promise<void> {
-  await Promise.all([hydrateCatalogIndex(queryClient), preloadCriticalLocalAssets()]);
+  await Promise.all([
+    hydrateCatalogIndex(queryClient),
+    // The last user id is cleared on sign-out, so it says whether the sign-in screen is likely.
+    readLastCachedUserId().then((userId) =>
+      preloadCriticalLocalAssets({ signedIn: userId !== null })
+    ),
+  ]);
 }
 
 /** Filters + catalog index sync — needed before tabs feel usable. */

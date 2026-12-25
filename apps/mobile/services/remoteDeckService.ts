@@ -166,3 +166,12 @@ export async function remoteDeleteDeck(deckId: string): Promise<void> {
 export function isRemoteDeckReadOnlyError(error: unknown): boolean {
   return error instanceof RemoteApiError && error.status === 403;
 }
+
+export function isRemoteDeckGoneError(error: unknown): boolean {
+  // Match the API's own answer, so a 404 from a proxy never discards edits.
+  return (
+    error instanceof RemoteApiError &&
+    error.status === 404 &&
+    /Deck (version )?not found/.test(error.body)
+  );
+}

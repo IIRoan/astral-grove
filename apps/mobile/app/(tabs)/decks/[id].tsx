@@ -5,6 +5,7 @@ import { AppLoadingScreen } from '@/components/ui/app-loader';
 import { DeckBuilderCanvas } from '@/components/deck/DeckBuilderCanvas';
 import { DeckFormatPickerSheet } from '@/components/deck/DeckFormatPickerSheet';
 import { DeckImportLoadingOverlay } from '@/components/deck/DeckImportLoadingOverlay';
+import { DeckUnavailable } from '@/components/deck/DeckUnavailable';
 import { LegendPicker } from '@/components/deck/LegendPicker';
 import {
   ScreenLayout,
@@ -12,7 +13,6 @@ import {
   useScreenLayout,
 } from '@/components/shell/ScreenLayout';
 import { Text } from '@/components/ui/text';
-import { Button, ButtonText } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { emailSupport } from '@/constants/legal';
 import { blockAuthor } from '@/lib/blocked-authors';
@@ -36,10 +36,8 @@ export default function DeckEditorScreen() {
   const router = useRouter();
   const { id, mode } = useLocalSearchParams<{ id: string; mode?: string }>();
   const shared = usePathname().startsWith('/shared/decks/');
-  const { deck, error, isLoading, persist, flushSave, refetch } = useDeckDetail(
-    id,
-    shared
-  );
+  const { deck, error, isLoading, isConfirmed, persist, flushSave, refetch } =
+    useDeckDetail(id, shared);
   const { importDeck, duplicateOwnedDeck, removeDeck } = useDeckMutations();
   const permanentReadOnly = shared || deck?.readOnly === true;
   const editing = !permanentReadOnly && isDeckEditMode(mode);
@@ -106,25 +104,11 @@ export default function DeckEditorScreen() {
 
   if (!deck) {
     return (
-      <ScreenLayout>
-        <ScreenLayoutBody>
-          <Text className="text-muted-foreground">
-            {shared
-              ? error
-                ? 'Could not load this deck. Please try again.'
-                : 'This deck is no longer shared.'
-              : 'Deck not found.'}
-          </Text>
-          {shared && error ? (
-            <Button className="mt-4" onPress={() => void refetch()}>
-              <ButtonText>Try again</ButtonText>
-            </Button>
-          ) : null}
-          <Button className="mt-4" onPress={() => router.replace('/decks')}>
-            <ButtonText>Back to decks</ButtonText>
-          </Button>
-        </ScreenLayoutBody>
-      </ScreenLayout>
+      <DeckUnavailable
+        failed={error != null}
+        shared={shared}
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -236,6 +220,7 @@ export default function DeckEditorScreen() {
           ) : null}
           <DeckBuilderCanvas
             deck={deck}
+            deckConfirmed={isConfirmed}
             permanentReadOnly={permanentReadOnly}
             editing={editing}
             ioMode={ioMode}

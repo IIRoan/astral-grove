@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
-pub const PRICE_FIELDS: &str = "cardmarket_id AS \"cardmarketId\",is_foil AS \"isFoil\",'cardmarket' AS provider,'EUR' AS currency,low_price AS \"lowPrice\",market_price AS \"marketPrice\",mid_price AS \"midPrice\",high_price AS \"highPrice\"";
+// Days stored before foils without sales were recognised hold a market price of 0.
+pub const PRICE_FIELDS: &str = "cardmarket_id AS \"cardmarketId\",is_foil AS \"isFoil\",'cardmarket' AS provider,'EUR' AS currency,low_price AS \"lowPrice\",nullif(market_price,0) AS \"marketPrice\",mid_price AS \"midPrice\",high_price AS \"highPrice\"";
 pub async fn rows(state: &AppState, ids: Option<Vec<i64>>) -> Result<Vec<Value>> {
     let select = format!(
         "SELECT id::text AS id,{PRICE_FIELDS},avg_1_day AS \"avg1Day\",avg_7_day AS \"avg7Day\",avg_30_day AS \"avg30Day\",to_char(upstream_last_updated AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS \"lastUpdated\" FROM prices"

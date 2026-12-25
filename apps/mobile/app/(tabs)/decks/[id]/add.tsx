@@ -1,6 +1,7 @@
 import { ThemedIcon, LibraryIcon } from '@/components/icons';
 import { DeckCatalogGridTile } from '@/components/deck/DeckCatalogGridTile';
 import { DeckAddScreenHeader } from '@/components/deck/DeckAddScreenHeader';
+import { DeckUnavailable } from '@/components/deck/DeckUnavailable';
 import {
   CatalogActiveFilterChips,
   CatalogFilterSheet,
@@ -182,14 +183,18 @@ export default function DeckAddScreen() {
     id: string;
     section?: string;
   }>();
-  const { deck, isLoading, persist, flushSave } = useDeckDetail(id);
+  const { deck, error, isLoading, persist, flushSave, refetch } = useDeckDetail(id);
 
-  if (isLoading || !deck) {
+  if (isLoading) {
     return (
       <ScreenLayout mode="flex">
         <AppLoadingScreen size="md" className="bg-transparent" />
       </ScreenLayout>
     );
+  }
+
+  if (!deck) {
+    return <DeckUnavailable failed={error != null} onRetry={() => void refetch()} />;
   }
 
   return (
@@ -219,7 +224,7 @@ function DeckAddScreenBody({
     deck: DeckState | ((previous: DeckState) => DeckState),
     options?: { immediate?: boolean }
   ) => void;
-  onFlushSave: () => Promise<DeckState | null>;
+  onFlushSave: () => Promise<void>;
 }) {
   const router = useRouter();
   const section = normalizeSectionParam(sectionParam);
@@ -230,11 +235,8 @@ function DeckAddScreenBody({
   useDeckAutoSave(deck);
 
   const handleBack = useCallback(async () => {
-    try {
-      await onFlushSave();
-    } finally {
-      leaveDeckAddScreen(router, deckId);
-    }
+    await onFlushSave();
+    leaveDeckAddScreen(router, deckId);
   }, [deckId, onFlushSave, router]);
 
   return (

@@ -7,7 +7,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
-import { mapPool } from '@/lib/asyncPool';
 import {
   remoteExportCollectionCsv,
   remoteImportCollectionItems,
@@ -95,34 +94,40 @@ export async function pickAndImportCollectionCsv(
   let failedRows = parsed.errors.length;
   const errors = [...parsed.errors];
 
-  const chunkResults = await mapPool(chunks, 6, async (chunk) => {
-    const result = await remoteImportCollectionItems(chunk);
-    importedCopies += chunk.reduce((sum, item) => sum + item.quantity, 0);
+  // One at a time: the API applies a collection's imports in turn, so parallel requests only queue there.
+  for (const chunk of chunks) {
+    let result: Awaited<ReturnType<typeof remoteImportCollectionItems>>;
+    try {
+      result = await remoteImportCollectionItems(chunk);
+    } catch (error) {
+      if (importedCopies === 0) throw error;
+      throw new Error(
+        `Import stopped after ${importedCopies.toLocaleString()} of ${parsed.totalCopies.toLocaleString()} copies. Import the same file again to finish.`,
+        { cause: error }
+      );
+    }
+    imported += result.imported;
+    failedRows += result.failedRows;
+    errors.push(...result.errors);
+    importedCopies += result.totalCopies;
     onProgress?.({
       phase: 'importing',
       current: importedCopies,
       total: parsed.totalCopies,
       message: `Importing ${importedCopies.toLocaleString()} of ${parsed.totalCopies.toLocaleString()} copies (${parsed.uniquePrintings.toLocaleString()} printings)…`,
     });
-    return result;
-  });
-
-  for (const result of chunkResults) {
-    imported += result.imported;
-    failedRows += result.failedRows;
-    errors.push(...result.errors);
   }
 
   onProgress?.({
     phase: 'importing',
     current: parsed.totalCopies,
     total: parsed.totalCopies,
-    message: `Imported ${parsed.totalCopies.toLocaleString()} copies`,
+    message: `Imported ${importedCopies.toLocaleString()} copies`,
   });
 
   return {
     imported,
-    totalCopies: parsed.totalCopies,
+    totalCopies: importedCopies,
     rowsProcessed: parsed.rowsProcessed,
     failedRows,
     errors,
@@ -150,6 +155,7 @@ function pickCsvOnWeb(): Promise<string> {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.csv,text/csv';
+    input.oncancel = () => reject(new Error('Import cancelled'));
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {

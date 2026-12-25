@@ -1,5 +1,5 @@
 import type { CardListItem, CardListPrinting } from '@riftbound/contracts';
-import { isCardBannedAt } from '@riftbound/contracts';
+import { isCardBannedAt, parseCollectionFinishKey } from '@riftbound/contracts';
 import type { useCardDetail } from '@/hooks/useCardDetail';
 import type { CollectionOwnershipMap } from '@/utils/collectionOwnership';
 import {
@@ -12,6 +12,15 @@ import {
 
 type DetailCard = NonNullable<ReturnType<typeof useCardDetail>['card']>;
 type DetailVariant = NonNullable<ReturnType<typeof useCardDetail>['activeVariant']>;
+
+/** The variant behind a printing picker id, which also carries the finish. */
+export function pickedPrinting<T extends { variantNumber: string }>(
+  variants: readonly T[],
+  pickerId: string
+): T | undefined {
+  const variantNumber = parseCollectionFinishKey(pickerId)?.variantNumber ?? pickerId;
+  return variants.find((variant) => variant.variantNumber === variantNumber);
+}
 
 export function buildCatalogDetailListItem(
   card: DetailCard,

@@ -5,6 +5,8 @@ import { collectionQueryKeys } from '@/src/api/queryKeys';
 import {
   applyCollectionQuantity,
   getOwnershipRecord,
+  ownedStacks,
+  sumCopies,
   type CollectionEntrySeed,
 } from '@/lib/collection-optimistic-cache';
 
@@ -37,13 +39,9 @@ export function collectionCachedQuantity(
   isFoil = false
 ): number {
   const entries = client.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? [];
-  return (
-    entries.find(
-      (entry) => entry.variantNumber === variantNumber && entry.isFoil === isFoil
-    )?.quantity ??
-    getOwnershipRecord(client)[collectionFinishKey(variantNumber, isFoil)] ??
-    0
-  );
+  const stacks = ownedStacks(entries, variantNumber, isFoil);
+  if (stacks.length > 0) return sumCopies(stacks);
+  return getOwnershipRecord(client)[collectionFinishKey(variantNumber, isFoil)] ?? 0;
 }
 
 export function beginOptimisticCollectionMutation(
@@ -101,11 +99,10 @@ export function rollbackOptimisticCollectionMutation(
     const key = collectionFinishKey(variantNumber, isFoil);
     if (restored.has(key)) continue;
     restored.add(key);
-    const original = batch.entries.find(
-      (entry) => entry.variantNumber === variantNumber && entry.isFoil === isFoil
-    );
-    let quantity = original?.quantity ?? batch.ownership[key] ?? 0;
-    let seed: CollectionEntrySeed | undefined = original;
+    const originals = ownedStacks(batch.entries, variantNumber, isFoil);
+    let quantity =
+      originals.length > 0 ? sumCopies(originals) : (batch.ownership[key] ?? 0);
+    let seed: CollectionEntrySeed | undefined = originals[0];
     for (const operation of batch.mutations) {
       for (const change of operation.changes) {
         if (change.variantNumber !== variantNumber || change.isFoil !== isFoil)

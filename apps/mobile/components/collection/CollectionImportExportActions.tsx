@@ -23,7 +23,7 @@ import {
   catalogToolbarSegmentClasses,
 } from '@/constants/catalogToolbar';
 import { useMobileLayout } from '@/hooks/useBreakpoint';
-import { useCollectionImportExport } from '@/hooks/useCollectionImportExport';
+import type { CollectionImportExport } from '@/hooks/useCollectionImportExport';
 import { cn } from '@/lib/utils';
 
 function ToolbarIconButton({
@@ -77,12 +77,14 @@ function ToolbarIconButton({
 }
 
 export function CollectionImportExportToolbar({
+  transfer,
   disabled = false,
 }: {
+  transfer: CollectionImportExport;
   disabled?: boolean;
 }) {
   const { importCsv, exportCsv, ttsSheetOpen, setTtsSheetOpen, previewTts, acceptTts } =
-    useCollectionImportExport();
+    transfer;
   const mobile = useMobileLayout();
 
   const busy =
@@ -154,26 +156,25 @@ export function CollectionImportExportToolbar({
 }
 
 export function CollectionImportExportStatus({
-  disabled: _disabled = false,
+  transfer,
 }: {
-  disabled?: boolean;
+  transfer: CollectionImportExport;
 }) {
-  const { importCsv, exportCsv, importProgress } = useCollectionImportExport();
+  const { importCsv, exportCsv, importProgress } = transfer;
 
-  const importResult = importCsv.data;
-  const importError =
-    importCsv.error instanceof Error
-      ? importCsv.error.message
-      : exportCsv.error instanceof Error
-        ? exportCsv.error.message
-        : null;
+  // Only the latest action, so an old error never sits next to a new result.
+  const exportedLast = exportCsv.submittedAt > importCsv.submittedAt;
+  const importResult = exportedLast ? undefined : importCsv.data;
+  const lastError = (exportedLast ? exportCsv : importCsv).error?.message;
+  // Closing the file picker is not a failure.
+  const transferError = lastError === 'Import cancelled' ? undefined : lastError;
 
   const progressPercent =
     importProgress && importProgress.total > 0
       ? Math.min(100, Math.round((importProgress.current / importProgress.total) * 100))
       : 0;
 
-  const hasStatus = Boolean(importProgress || importResult || importError);
+  const hasStatus = Boolean(importProgress || importResult || transferError);
   if (!hasStatus) return null;
 
   return (
@@ -207,8 +208,8 @@ export function CollectionImportExportStatus({
         </Text>
       ) : null}
 
-      {importError && importError !== 'Import cancelled' ? (
-        <Text className="text-[11px] text-destructive">{importError}</Text>
+      {transferError ? (
+        <Text className="text-[11px] text-destructive">{transferError}</Text>
       ) : null}
     </View>
   );

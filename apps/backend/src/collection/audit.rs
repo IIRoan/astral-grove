@@ -103,7 +103,8 @@ pub async fn activity(state: &AppState, collection: &str, input: &Value) -> Resu
             " AND (e.created_at,e.id)<({at}::timestamptz,{id}::uuid)"
         ));
     }
-    let mut rows=db::rows(&state.db,&format!("SELECT {FIELDS},to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor FROM collection_audit_events e LEFT JOIN \"user\" u ON u.id=e.actor_user_id AND (e.collection_id IS NULL OR EXISTS(SELECT 1 FROM collection_members m WHERE m.collection_id=e.collection_id AND m.user_id=e.actor_user_id)) WHERE {filter} ORDER BY e.created_at DESC,e.id DESC LIMIT {}",limit+1),sql.values).await?;
+    // Events count one stack; the app shows copies per printing and finish, which newer events also record.
+    let mut rows=db::rows(&state.db,&format!("SELECT {FIELDS},coalesce((e.metadata->>'totalAfter')::bigint,e.quantity_after) AS \"totalAfter\",to_char(e.created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS cursor FROM collection_audit_events e LEFT JOIN \"user\" u ON u.id=e.actor_user_id AND (e.collection_id IS NULL OR EXISTS(SELECT 1 FROM collection_members m WHERE m.collection_id=e.collection_id AND m.user_id=e.actor_user_id)) WHERE {filter} ORDER BY e.created_at DESC,e.id DESC LIMIT {}",limit+1),sql.values).await?;
     let more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
     let cursor = if more {
@@ -113,6 +114,6 @@ pub async fn activity(state: &AppState, collection: &str, input: &Value) -> Resu
     } else {
         Value::Null
     };
-    let data:Vec<_>=rows.into_iter().filter(|row|crate::http::schemas::schema("CollectionAuditAction").parse(row.get("action")).is_ok()).map(|row|json!({"id":row["id"],"at":row["createdAt"],"action":row["action"],"quantityDelta":row["quantityDelta"],"quantityAfter":row["quantityAfter"],"isFoil":row["isFoil"],"actor":row["actor"]})).collect();
+    let data:Vec<_>=rows.into_iter().filter(|row|crate::http::schemas::schema("CollectionAuditAction").parse(row.get("action")).is_ok()).map(|row|json!({"id":row["id"],"at":row["createdAt"],"action":row["action"],"quantityDelta":row["quantityDelta"],"quantityAfter":row["totalAfter"],"isFoil":row["isFoil"],"actor":row["actor"]})).collect();
     Ok(json!({"data":data,"meta":{"hasMore":more,"nextCursor":cursor}}))
 }

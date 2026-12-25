@@ -7,6 +7,7 @@ import {
   MenuIcon,
   PencilIcon,
 } from '@/components/icons';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { DeckFormatBadge } from '@/components/deck/DeckFormatBadge';
 import { DeckManageMenu } from '@/components/deck/DeckManageMenu';
@@ -14,6 +15,7 @@ import { DeckToolbarOverflowMenu } from '@/components/deck/DeckToolbarOverflowMe
 import { DeckShareMenu } from '@/components/deck/DeckShareMenu';
 import { DeckValidationMenu } from '@/components/deck/DeckValidationMenu';
 import { DeckVersionMenu } from '@/components/deck/DeckVersionMenu';
+import { DeckVersionNameSheet } from '@/components/deck/DeckVersionNameSheet';
 import { PillNav, type PillNavItem } from '@/components/shell/FloatingPillNav';
 import { TextInput } from '@/components/ui/text-input';
 import { Text } from '@/components/ui/text';
@@ -81,6 +83,7 @@ export function DeckBuilderToolbar({
   catalogSectionItems,
 }: DeckBuilderToolbarProps) {
   const isMobile = useMobileLayout();
+  const [renameOpen, setRenameOpen] = useState(false);
   const nameDraft = useFocusedTextDraft(deckName, onNameChange ?? noopNameChange);
 
   const listButton = (
@@ -222,6 +225,13 @@ export function DeckBuilderToolbar({
         duplicateBusy={duplicateBusy}
       />
     );
+    const titleLabel = deckName.trim() || 'Untitled deck';
+    const canRename = !readOnly && onNameChange != null;
+    const formatLine = (
+      <Text className="text-[11px] text-muted-foreground" numberOfLines={1}>
+        {deckFormatLabel(deck.format)}
+      </Text>
+    );
     const hasToolsRow = sectionNav != null || onOpenInfo != null;
     // View mode: list + edit as two clear half-width actions instead of icons crowding the name.
     const viewActions =
@@ -263,14 +273,38 @@ export function DeckBuilderToolbar({
       <View className="z-20 min-w-0 gap-2">
         <View className="z-20 h-10 min-w-0 flex-row items-center gap-1.5">
           {backAction}
-          <View className="min-w-0 flex-1 justify-center">
-            <Text className="text-[15px] font-medium text-foreground" numberOfLines={1}>
-              {deckName.trim() || 'Untitled deck'}
-            </Text>
-            <Text className="text-[11px] text-muted-foreground" numberOfLines={1}>
-              {deckFormatLabel(deck.format)}
-            </Text>
-          </View>
+          {canRename ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rename deck ${titleLabel}`}
+              className="h-10 min-w-0 flex-1 justify-center rounded-[3px] active:opacity-80"
+              onPress={() => {
+                hapticPress();
+                setRenameOpen(true);
+              }}
+            >
+              <View className="min-w-0 flex-row items-center gap-1.5">
+                <Text
+                  className="shrink text-[15px] font-medium text-foreground"
+                  numberOfLines={1}
+                >
+                  {titleLabel}
+                </Text>
+                <ThemedIcon icon={PencilIcon} size={14} color="muted-foreground" />
+              </View>
+              {formatLine}
+            </Pressable>
+          ) : (
+            <View className="min-w-0 flex-1 justify-center">
+              <Text
+                className="text-[15px] font-medium text-foreground"
+                numberOfLines={1}
+              >
+                {titleLabel}
+              </Text>
+              {formatLine}
+            </View>
+          )}
           {versionSlot ? (
             <View className="min-w-[5.5rem] max-w-[34%] shrink-0">{versionSlot}</View>
           ) : null}
@@ -286,6 +320,20 @@ export function DeckBuilderToolbar({
         ) : (
           viewActions
         )}
+        {canRename ? (
+          <DeckVersionNameSheet
+            portalName="deck-name"
+            open={renameOpen}
+            onOpenChange={setRenameOpen}
+            title="Rename deck"
+            description="The new name applies to every version of this deck."
+            confirmLabel="Rename"
+            fieldLabel="Deck name"
+            placeholder="Deck name"
+            initialName={deckName}
+            onConfirm={onNameChange}
+          />
+        ) : null}
       </View>
     );
   }

@@ -210,6 +210,17 @@ impl Limits {
         }
     }
 }
+/// Requests a minute for one signed-in user, on any address.
+const USER_REQUESTS: u32 = 180;
+/// Requests a minute for one address without a confirmed session; a shop full of people can share it.
+const ADDRESS_REQUESTS: u32 = 600;
+/// Only sessions an earlier request looked up count, so made-up tokens stay on the address limit.
+async fn confirmed_user(state: &AppState, headers: &HeaderMap) -> Option<String> {
+    let token = crate::auth::cookies::token(&state.config, headers)?;
+    state.sessions.lock().await.get(&token).cloned()
+}
+const IMPORT_SLOT_WAIT: Duration = Duration::from_secs(30);
+
 pub async fn apply(
     State(state): State<Arc<AppState>>,
     mut request: Request,
@@ -238,10 +249,14 @@ pub async fn apply(
         || path.starts_with("/api/v1/images/")
         || path.starts_with("/api/auth/");
     let limited = if rejection.is_none() && state.config.production && !exempt {
-        state
-            .limits
-            .check(format!("{}:api", client_ip(request.headers())), 180, 60)
-            .await
+        let (key, max) = match confirmed_user(&state, request.headers()).await {
+            Some(user) => (format!("user:{user}:api"), USER_REQUESTS),
+            None => (
+                format!("{}:api", client_ip(request.headers())),
+                ADDRESS_REQUESTS,
+            ),
+        };
+        state.limits.check(key, max, 60).await
     } else {
         None
     };
@@ -255,23 +270,24 @@ pub async fn apply(
         rejection = Some(error);
     }
     // Auth bodies are capped at 64 KiB, so only larger API bodies share the buffering slots.
-    let slots = if import {
-        &state.import_slots
-    } else {
-        &state.body_slots
-    };
     let _body_permit = if unsafe_method
         && rejection.is_none()
         && limited.is_none()
         && !path.starts_with("/api/auth/")
     {
-        match slots.try_acquire() {
-            Ok(permit) => Some(permit),
-            Err(_) => {
-                rejection = Some(AppError::new(503, "BUSY", "Please retry shortly"));
-                None
-            }
+        // A CSV arrives as several parallel imports, and rejecting one of them would drop its cards.
+        let permit = if import {
+            tokio::time::timeout(IMPORT_SLOT_WAIT, state.import_slots.acquire())
+                .await
+                .ok()
+                .and_then(Result::ok)
+        } else {
+            state.body_slots.try_acquire().ok()
+        };
+        if permit.is_none() {
+            rejection = Some(AppError::new(503, "BUSY", "Please retry shortly"));
         }
+        permit
     } else {
         None
     };

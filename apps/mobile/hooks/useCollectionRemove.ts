@@ -10,12 +10,21 @@ interface RemoveSheetState {
 }
 
 export function useCollectionRemove() {
-  const { setQuantity, removeCard, removeMany } = useCollectionMutations();
+  const { adjustQuantity, removeMany } = useCollectionMutations();
   const [sheet, setSheet] = useState<RemoveSheetState | null>(null);
 
   const closeSheet = useCallback(() => {
     setSheet(null);
   }, []);
+
+  // Relative, because the count on screen can be older than the server's.
+  const { mutate: adjust } = adjustQuantity;
+  const removeOne = useCallback(
+    ({ variantNumber, isFoil }: CollectedPrintingRow) => {
+      adjust({ variantNumber, isFoil, delta: -1 });
+    },
+    [adjust]
+  );
 
   const promptRemove = useCallback(
     async (cardName: string, collected: CollectedPrintingRow[]) => {
@@ -25,25 +34,16 @@ export function useCollectionRemove() {
       if (collected.length === 1) {
         const only = collected[0]!;
         if (only.quantity > 1) {
-          await setQuantity.mutateAsync({
-            variantNumber: only.variantNumber,
-            quantity: only.quantity - 1,
-            isFoil: only.isFoil,
-          });
+          removeOne(only);
           return;
         }
-        confirmRemoveFromCollection(cardName, () => {
-          void removeCard.mutateAsync({
-            variantNumber: only.variantNumber,
-            isFoil: only.isFoil,
-          });
-        });
+        confirmRemoveFromCollection(cardName, () => removeOne(only));
         return;
       }
 
       setSheet({ cardName, items: collected });
     },
-    [setQuantity, removeCard]
+    [removeOne]
   );
 
   const onSheetRemovePrinting = useCallback(
@@ -58,22 +58,13 @@ export function useCollectionRemove() {
       closeSheet();
 
       if (item.quantity > 1) {
-        void setQuantity.mutateAsync({
-          variantNumber: selection.variantNumber,
-          quantity: item.quantity - 1,
-          isFoil: selection.isFoil,
-        });
+        removeOne(item);
         return;
       }
 
-      confirmRemoveFromCollection(sheet.cardName, () => {
-        void removeCard.mutateAsync({
-          variantNumber: selection.variantNumber,
-          isFoil: selection.isFoil,
-        });
-      });
+      confirmRemoveFromCollection(sheet.cardName, () => removeOne(item));
     },
-    [sheet, closeSheet, setQuantity, removeCard]
+    [sheet, closeSheet, removeOne]
   );
 
   const onSheetRemoveAll = useCallback(() => {
@@ -81,8 +72,7 @@ export function useCollectionRemove() {
     const { cardName, items } = sheet;
     closeSheet();
     confirmRemoveFromCollection(`all printings of ${cardName}`, () => {
-      // removeMany deletes every finish stack for each variant number.
-      void removeMany.mutateAsync([...new Set(items.map((i) => i.variantNumber))]);
+      removeMany.mutate(items);
     });
   }, [sheet, closeSheet, removeMany]);
 

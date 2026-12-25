@@ -1,82 +1,109 @@
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 import type { CollectionEntry } from '@/services/collectionService';
 import { fetchCardDetailsByVariant } from '@/lib/batchCardsIndex';
-import {
-  formatMarketTrend,
-  pickVariantDisplayPrice,
-  toPriceEurSummary,
-} from '@/utils/variants';
+import { pickVariantDisplayPrice } from '@/utils/variants';
 import { collectionQueryKeys } from '@/src/api/queryKeys';
 
-const INSIGHTS_STALE_MS = 5 * 60 * 1000;
+const PRICES_STALE_MS = 5 * 60 * 1000;
 
-export function collectionInsightsQueryKey(collection: CollectionEntry[]) {
-  const variantNumbers = [
-    ...new Set(collection.map((entry) => entry.variantNumber)),
-  ].sort();
-  return ['collection', 'insights', variantNumbers.join(',')] as const;
+/** Unit prices in euros per printing; quantities are applied when the total is shown. */
+export type CollectionPrices = Record<string, { standard: number; foil: number }>;
+
+export const collectionPricesQueryKey = ['collection', 'prices'] as const;
+
+function collectionVariantNumbers(collection: readonly CollectionEntry[]): string[] {
+  return [...new Set(collection.map((entry) => entry.variantNumber))];
 }
 
-export async function computeCollectionInsights(collection: CollectionEntry[]) {
-  const variantNumbers = [
-    ...new Set(collection.map((entry) => entry.variantNumber)),
-  ].sort();
+/** Fetch the printings without a price yet, or all of them when none are missing. */
+export async function fetchCollectionPrices(
+  queryClient: QueryClient,
+  variantNumbers: readonly string[]
+): Promise<CollectionPrices> {
+  const known = queryClient.getQueryData<CollectionPrices>(collectionPricesQueryKey);
+  const missing = variantNumbers.filter((number) => !known?.[number]);
+  const wanted = missing.length > 0 ? missing : [...variantNumbers];
+  const details = await fetchCardDetailsByVariant(wanted);
 
-  if (variantNumbers.length === 0) {
-    return {
-      estimatedValue: 0,
-      movers: [] as { entry: CollectionEntry; trend: string }[],
+  const prices: CollectionPrices = missing.length > 0 ? { ...known } : {};
+  for (const number of wanted) {
+    const variant = details
+      .get(number)
+      ?.variants.find((candidate) => candidate.variantNumber === number);
+    const unitPrice = (foilMode: string | undefined) =>
+      variant
+        ? (pickVariantDisplayPrice(variant.prices, { ...variant, foilMode })?.market ??
+          0)
+        : 0;
+    prices[number] = {
+      standard: unitPrice(variant?.foilMode),
+      foil: unitPrice('foil_only'),
     };
   }
-
-  const detailByVariant = await fetchCardDetailsByVariant(variantNumbers);
-
-  let estimatedValue = 0;
-  const movers: { entry: CollectionEntry; trend: string; magnitude: number }[] = [];
-
-  for (const entry of collection) {
-    const card = detailByVariant.get(entry.variantNumber);
-    if (!card) continue;
-    const variant = card.variants.find((v) => v.variantNumber === entry.variantNumber);
-    if (!variant) continue;
-
-    const priceRow = pickVariantDisplayPrice(variant.prices, variant);
-    const unit = priceRow?.market ?? 0;
-    estimatedValue += unit * entry.quantity;
-
-    const trend = formatMarketTrend(toPriceEurSummary(priceRow));
-    if (trend.startsWith('+') || trend.startsWith('-')) {
-      const magnitude = Math.abs(parseFloat(trend));
-      movers.push({ entry, trend, magnitude });
-    }
-  }
-
-  movers.sort((a, b) => b.magnitude - a.magnitude);
-
-  return {
-    estimatedValue,
-    movers: movers.slice(0, 5).map(({ entry, trend }) => ({ entry, trend })),
-  };
+  return prices;
 }
 
-/** Warm collection dashboard insights from the already-cached collection list. */
+export function estimateCollectionValue(
+  collection: readonly CollectionEntry[],
+  prices: CollectionPrices
+): number {
+  return collection.reduce((sum, entry) => {
+    const unit = prices[entry.variantNumber];
+    if (!unit) return sum;
+    return sum + (entry.isFoil ? unit.foil : unit.standard) * entry.quantity;
+  }, 0);
+}
+
+/** Warm collection dashboard prices from the already-cached collection list. */
 export function prefetchCollectionInsights(queryClient: QueryClient): Promise<void> {
-  const collection =
-    queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? [];
-  if (collection.length === 0) return Promise.resolve();
+  const variantNumbers = collectionVariantNumbers(
+    queryClient.getQueryData<CollectionEntry[]>(collectionQueryKeys.all) ?? []
+  );
+  if (variantNumbers.length === 0) return Promise.resolve();
 
   return queryClient.prefetchQuery({
-    queryKey: collectionInsightsQueryKey(collection),
-    queryFn: () => computeCollectionInsights(collection),
-    staleTime: INSIGHTS_STALE_MS,
+    queryKey: collectionPricesQueryKey,
+    queryFn: () => fetchCollectionPrices(queryClient, variantNumbers),
+    staleTime: PRICES_STALE_MS,
   });
 }
 
-export function useCollectionInsights(collection: CollectionEntry[]) {
-  return useQuery({
-    queryKey: collectionInsightsQueryKey(collection),
-    queryFn: () => computeCollectionInsights(collection),
-    enabled: collection.length > 0,
-    staleTime: INSIGHTS_STALE_MS,
+export function useCollectionInsights(collection: CollectionEntry[]): {
+  /** Null while loading and when prices could not be loaded. */
+  estimatedValue: number | null;
+  isLoading: boolean;
+} {
+  const queryClient = useQueryClient();
+  const variantNumbers = useMemo(
+    () => collectionVariantNumbers(collection),
+    [collection]
+  );
+  const {
+    data: prices,
+    isError,
+    isLoading,
+    refetch,
+  } = useQuery({
+    queryKey: collectionPricesQueryKey,
+    queryFn: () => fetchCollectionPrices(queryClient, variantNumbers),
+    enabled: variantNumbers.length > 0,
+    staleTime: PRICES_STALE_MS,
   });
+
+  const missing = prices
+    ? variantNumbers.filter((number) => !prices[number]).join(',')
+    : '';
+  useEffect(() => {
+    if (missing) void refetch();
+  }, [missing, refetch]);
+
+  const incomplete = !prices || (isError && missing !== '');
+  return {
+    estimatedValue:
+      incomplete && collection.length > 0
+        ? null
+        : estimateCollectionValue(collection, prices ?? {}),
+    isLoading,
+  };
 }

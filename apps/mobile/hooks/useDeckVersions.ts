@@ -4,6 +4,7 @@ import { deserializeDeck } from '@/lib/deck-card';
 import { setDeckDetailCache } from '@/lib/deck-state';
 import type { DeckState } from '@/lib/deck-types';
 import { logActionFailure } from '@/lib/logger';
+import { flushRemoteDeckSave } from '@/services/deckService';
 import {
   remoteActivateDeckVersion,
   remoteCreateDeckVersion,
@@ -39,6 +40,8 @@ export function useDeckVersions() {
 
   const renameVersion = useMutation({
     mutationFn: async (input: { deckId: string; versionId: string; name: string }) => {
+      // The response replaces the open deck, so its unsaved edits have to be in it.
+      await flushRemoteDeckSave(input.deckId);
       const saved = await remoteRenameDeckVersion(
         input.deckId,
         input.versionId,
@@ -57,6 +60,7 @@ export function useDeckVersions() {
 
   const deleteVersion = useMutation({
     mutationFn: async (input: { deckId: string; versionId: string }) => {
+      await flushRemoteDeckSave(input.deckId);
       const saved = await remoteDeleteDeckVersion(input.deckId, input.versionId);
       return deserializeDeck(saved);
     },

@@ -20,11 +20,14 @@ import { ListSpacer } from '@/components/ui/list-spacer';
 import { SearchInput } from '@/components/ui/search-input';
 import { Skeleton, SkeletonGroup } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
+import { toast } from '@/components/ui/toast.api';
 import { WishlistPriceHistoryPanel } from '@/components/wishlist/WishlistPriceHistoryPanel';
-import { CARD_ART_RADIUS_CLASS } from '@/constants/CardArt';
+import { CARD_ART_RADIUS_CLASS, CATALOG_ART_THUMB_WIDTH } from '@/constants/CardArt';
 import { useMobileLayout } from '@/hooks/useBreakpoint';
+import { useWishlistMutations } from '@/hooks/useWishlistMutations';
 import { useWishlistPrices, type WishlistPriceItem } from '@/hooks/useWishlistPrices';
 import { cn } from '@/lib/utils';
+import { wishlistQueryKeys } from '@/src/api/queryKeys';
 import { openCard } from '@/utils/cardNavigation';
 import { resolveImageUrl } from '@/utils/resolveImageUrl';
 import {
@@ -140,6 +143,8 @@ function WishlistCardThumb({
         contentFit="cover"
         contentPosition="top"
         instant
+        thumbWidth={CATALOG_ART_THUMB_WIDTH}
+        progressive={false}
       />
     </View>
   );
@@ -149,14 +154,18 @@ const WishlistRow = memo(function WishlistRow({
   item,
   expanded,
   compact,
+  removing,
   onToggle,
   onOpen,
+  onRemove,
 }: {
   item: WishlistPriceItem;
   expanded: boolean;
   compact: boolean;
+  removing: boolean;
   onToggle: (variantNumber: string) => void;
   onOpen: (variantNumber: string) => void;
+  onRemove: (variantNumber: string) => Promise<void>;
 }) {
   const handleToggle = useCallback(() => {
     onToggle(item.variantNumber);
@@ -247,14 +256,22 @@ const WishlistRow = memo(function WishlistRow({
             </Pressable>
           ) : null}
           <WishlistPriceHistoryPanel item={item} />
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            onPress={handleOpen}
-          >
-            <ButtonText>Open card</ButtonText>
-          </Button>
+          <View className="flex-row gap-2">
+            <Button size="sm" variant="outline" className="w-auto" onPress={handleOpen}>
+              <ButtonText>Open card</ButtonText>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="w-auto"
+              busy={removing}
+              disabled={removing}
+              accessibilityLabel={`Remove ${item.name} from wishlist`}
+              onPress={() => void onRemove(item.variantNumber)}
+            >
+              <ButtonText className="text-muted-foreground">Remove</ButtonText>
+            </Button>
+          </View>
         </View>
       ) : null}
     </View>
@@ -324,17 +341,36 @@ function WishlistScreenBody() {
     setExpandedId((current) => (current === variantNumber ? null : variantNumber));
   }, []);
 
+  const { mutateAsync: removeFromWishlist, ...removal } = useWishlistMutations().remove;
+  const removingId = removal.isPending ? removal.variables : null;
+  const removeItem = useCallback(
+    async (variantNumber: string) => {
+      try {
+        await removeFromWishlist(variantNumber);
+        queryClient.setQueryData<WishlistPriceItem[]>(
+          wishlistQueryKeys.prices,
+          (current) => current?.filter((item) => item.variantNumber !== variantNumber)
+        );
+      } catch {
+        toast.error('Could not remove the card from your wishlist.');
+      }
+    },
+    [queryClient, removeFromWishlist]
+  );
+
   const renderItem = useCallback<ListRenderItem<WishlistPriceItem>>(
     ({ item }) => (
       <WishlistRow
         item={item}
         compact={compact}
         expanded={expandedId === item.variantNumber}
+        removing={removingId === item.variantNumber}
         onToggle={toggleRow}
         onOpen={openItem}
+        onRemove={removeItem}
       />
     ),
-    [compact, expandedId, toggleRow, openItem]
+    [compact, expandedId, removingId, toggleRow, openItem, removeItem]
   );
 
   const listHeader = (
@@ -471,7 +507,7 @@ function WishlistScreenBody() {
       keyboardDismissMode="on-drag"
       onScrollBeginDrag={dismissKeyboard}
       showsVerticalScrollIndicator={false}
-      extraData={{ expandedId, compact }}
+      extraData={{ expandedId, compact, removingId }}
     />
   );
 }

@@ -5,7 +5,7 @@ import {
   tokenizeSearchQuery,
   type CardListItem,
 } from '@riftbound/contracts';
-import type { CatalogSort } from '@/constants/catalogSort';
+import { isDefaultCatalogSort, type CatalogSort } from '@/constants/catalogSort';
 import { SET_DIRECTORY } from '@/constants/setDirectory';
 import { getCardMaxMarketPrice, getCardPrintings } from '@/utils/variants';
 
@@ -42,22 +42,21 @@ export function setCodesMatchingSearchQuery(query: string): string[] {
   return codes;
 }
 
+/** Compares by the chosen sort only; 0 means the caller breaks the tie. */
 function compareBySort(a: CardListItem, b: CardListItem, sort: CatalogSort): number {
   const dir = sort.dir === 'desc' ? -1 : 1;
   switch (sort.sortBy) {
     case 'energy':
-      return (a.energy - b.energy) * dir || a.name.localeCompare(b.name);
+      return (a.energy - b.energy) * dir;
     case 'variantNumber':
-      return (
-        a.variantNumber.localeCompare(b.variantNumber) * dir ||
-        a.name.localeCompare(b.name)
-      );
+      return a.variantNumber.localeCompare(b.variantNumber) * dir;
     case 'price': {
-      const diff = (getCardMaxMarketPrice(a) - getCardMaxMarketPrice(b)) * dir;
-      return diff || a.name.localeCompare(b.name);
+      const left = getCardMaxMarketPrice(a);
+      const right = getCardMaxMarketPrice(b);
+      // Cards without a price go last in both directions.
+      if (left === 0 || right === 0) return Number(left === 0) - Number(right === 0);
+      return (left - right) * dir;
     }
-    case 'releaseDate':
-      return a.name.localeCompare(b.name) * dir;
     default:
       return a.name.localeCompare(b.name) * dir;
   }
@@ -79,8 +78,9 @@ export function sortCatalogItems(
   sort: CatalogSort,
   limit?: number
 ): CardListItem[] {
-  const sorted = [...withoutNoCostForSort(items, sort)].sort((left, right) =>
-    compareBySort(left, right, sort)
+  const sorted = [...withoutNoCostForSort(items, sort)].sort(
+    (left, right) =>
+      compareBySort(left, right, sort) || left.name.localeCompare(right.name)
   );
   return limit === undefined ? sorted : sorted.slice(0, limit);
 }
@@ -100,15 +100,17 @@ export function searchCatalogItems(
     return matchesSearchHaystack(buildSearchBlob(card), trimmed);
   });
 
-  const sorted = matches.slice().sort((a, b) => {
-    if (sort.sortBy === 'price') {
-      return compareBySort(a, b, sort);
-    }
-    const relevance =
-      lexicalRelevanceScore(a, trimmed) - lexicalRelevanceScore(b, trimmed);
-    if (relevance !== 0) return relevance;
-    return compareBySort(a, b, sort);
-  });
+  // Relevance leads only while no other sort was chosen; the API orders the same way.
+  const chosenSortLeads = !isDefaultCatalogSort(sort);
+  const sorted = matches
+    .map((card) => ({ card, relevance: lexicalRelevanceScore(card, trimmed) }))
+    .sort(
+      (a, b) =>
+        (chosenSortLeads && compareBySort(a.card, b.card, sort)) ||
+        a.relevance - b.relevance ||
+        a.card.name.localeCompare(b.card.name)
+    )
+    .map(({ card }) => card);
 
   return limit === undefined ? sorted : sorted.slice(0, limit);
 }

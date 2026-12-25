@@ -65,7 +65,7 @@ globalThis.fetch = fetchMock as typeof fetch;
 const {
   addDetailToCollection,
   addToCollection,
-  updateCollectionQuantity,
+  removeManyFromCollection,
   filterCollection,
 } = await import('./collectionService');
 const { getCollectedPrintingsForDetailCard, getCollectedPrintingsForListCard } =
@@ -265,12 +265,12 @@ describe('collection add flows', () => {
   });
 });
 
-describe('collection quantity floors', () => {
-  test('setting quantity below zero deletes instead of writing a negative quantity', async () => {
-    await updateCollectionQuantity('SFD-R05a', -1);
+describe('collection removal', () => {
+  test('removing printings names the finish so the other one is kept', async () => {
+    await removeManyFromCollection([{ variantNumber: 'SFD-R05a', isFoil: true }]);
 
     expectWriteRequest({
-      url: '/api/v1/collection/SFD-R05a',
+      url: '/api/v1/collection/SFD-R05a?isFoil=true',
       method: 'DELETE',
     });
   });

@@ -11,7 +11,7 @@ export const CATALOG_ENERGY_VALUES = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
 ] as const;
 export const CATALOG_POWER_VALUES = [0, 1, 2, 3, 4] as const;
-export const CATALOG_MIGHT_VALUES = [0, 2, 3, 5, 7, 8, 10] as const;
+export const CATALOG_MIGHT_VALUES = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export type CatalogCollectionFilter = 'all' | 'owned' | 'missing';
 

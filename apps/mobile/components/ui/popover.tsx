@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import {
+  BackHandler,
   type DimensionValue,
   type GestureResponderEvent,
   type LayoutChangeEvent,
@@ -30,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Uniwind } from 'uniwind';
 import { useRelativePosition } from '@/hooks/use-relative-position';
 import { cn, mergeRefs } from '@/lib/utils';
+import { closeOnEscape, focusPopover } from './popover-focus';
 import { Portal, PortalOverlay } from './portal';
 import { Slot } from './slot';
 
@@ -291,12 +293,15 @@ export const PopoverContent = ({
 }: PopoverContentProps) => {
   const {
     open,
+    onOpenChange,
     visibilityProgress,
     switchKey,
     triggerPosition,
     setContentLayout,
     contentLayout,
   } = usePopover();
+  const contentRef = useRef<View>(null);
+  const shown = open && triggerPosition !== undefined;
 
   const insets = useSafeAreaInsets();
   const anchorTop = useSharedValue(-9999);
@@ -375,6 +380,21 @@ export const PopoverContent = ({
     previousSwitchKey.current = switchKey ?? null;
   }, [switchKey, open, contentSwap]);
 
+  useEffect(() => {
+    if (!shown) return;
+    if (Platform.OS === 'web') return closeOnEscape(() => onOpenChange(false));
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onOpenChange(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [shown, onOpenChange]);
+
+  useEffect(() => {
+    if (!shown || Platform.OS !== 'web' || !contentRef.current) return;
+    return focusPopover(contentRef.current as unknown as HTMLElement);
+  }, [shown, switchKey]);
+
   const animatedStyle = useAnimatedStyle(() => {
     const visibilityOpacity = interpolate(
       visibilityProgress.value,
@@ -432,8 +452,13 @@ export const PopoverContent = ({
 
   return (
     <Animated.View
+      tabIndex={-1}
       {...props}
-      className={cn('z-50 rounded-lg bg-background p-4 shadow-lg', className)}
+      ref={contentRef}
+      className={cn(
+        'z-50 rounded-lg bg-background p-4 shadow-lg outline-none',
+        className
+      )}
       onLayout={onLayout}
       style={[platformStyle, staticPositionStyle, widthStyle, animatedStyle, style]}
     >

@@ -3,7 +3,11 @@ import {
   isUnresolvedDeckVariant,
   validateRiftboundDeck as validateRiftboundDeckContract,
 } from '@riftbound/contracts';
-import type { DeckState, DeckValidationMessage } from '@/lib/deck-types';
+import type {
+  DeckSectionKey,
+  DeckState,
+  DeckValidationMessage,
+} from '@/lib/deck-types';
 
 function mapToEntries(
   map: Map<string, { card: DeckState['legend']; count: number }>
@@ -71,6 +75,21 @@ export function ownedCountForCardName(
   return collectionByName.get(name) ?? 0;
 }
 
+/** Owned copies left for one section: the champion takes its copy first, then main, then sideboard. */
+export function ownedCopiesForSection(
+  deck: DeckState,
+  section: DeckSectionKey,
+  name: string,
+  collectionByName: ReadonlyMap<string, number>
+): number | null {
+  let left = ownedCountForCardName(name, collectionByName);
+  if (left == null) return null;
+  const afterChampion = section === 'mainDeck' || section === 'sideboard';
+  if (afterChampion && deck.champion?.name === name) left -= 1;
+  if (section === 'sideboard') left -= deck.mainDeck.get(name)?.count ?? 0;
+  return Math.max(0, left);
+}
+
 export type DeckOwnershipTotals = {
   owned: number;
   required: number;
@@ -85,22 +104,23 @@ export function deckOwnershipTotals(
 ): DeckOwnershipTotals | null {
   if (!collectionReady && collectionByName.size === 0) return null;
 
-  let owned = 0;
-  let required = 0;
-  const add = (name: string, count: number) => {
-    required += count;
-    const have = collectionReady
-      ? (collectionByName.get(name) ?? 0)
-      : ownedCountForCardName(name, collectionByName);
-    if (have != null) owned += Math.min(have, count);
-  };
+  const needed = new Map<string, number>();
+  const add = (name: string, count: number) =>
+    needed.set(name, (needed.get(name) ?? 0) + count);
 
   if (deck.legend) add(deck.legend.name, 1);
   if (deck.champion) add(deck.champion.name, 1);
   for (const entry of deck.mainDeck.values()) add(entry.card.name, entry.count);
   for (const entry of deck.sideboard.values()) add(entry.card.name, entry.count);
 
-  return { owned, required, missing: Math.max(0, required - owned) };
+  let owned = 0;
+  let required = 0;
+  for (const [name, count] of needed) {
+    required += count;
+    owned += Math.min(collectionByName.get(name) ?? 0, count);
+  }
+
+  return { owned, required, missing: required - owned };
 }
 
 /** Collection-coverage border for deck art; null when ownership unknown or card not in deck. */
