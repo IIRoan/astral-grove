@@ -196,6 +196,13 @@ jobs:
           name: backend-release
           path: ${{ runner.temp }}/astral-grove-server
           retention-days: 1
+      - name: Build the web image and check that it answers
+        run: |
+          docker build -f Dockerfile.web -t astral-grove-web:ci --build-arg EXPO_PUBLIC_API_URL=https://api.example.test .
+          docker run -d --name web -p 8080:8080 -e BACKEND_URL=http://127.0.0.1:7000 --cap-drop ALL astral-grove-web:ci
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/health
+          curl -fsS --compressed http://127.0.0.1:8080/ | grep -q '<script'
+          docker stop -t 10 web && test "$(docker inspect -f '{{.State.ExitCode}}' web)" = 0
       - name: Container diagnostics
         if: failure()
         run: cat /tmp/astral-test-*.log 2>/dev/null || true
